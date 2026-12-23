@@ -323,7 +323,7 @@ export function GameTable({
                 </div>
 
                 {/* Remaining Hand (2-up on mobile!) */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3 pt-1">
+                <div className="grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-3 pt-1">
                   {me.hand.map((rid) => (
                     <RacerCard
                       key={rid}
@@ -487,10 +487,13 @@ export function GameTable({
 
                 {/* Active Racers Lineup (2-up on mobile, 4-up on desktop) */}
                 <div>
-                  <h3 className="font-display text-xs uppercase tracking-wider text-ink/70 mb-2">
-                    Active Racers on Track
-                  </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="font-display text-xs uppercase tracking-wider text-ink/70">
+                      Active Racers on Track
+                    </h3>
+                    <span className="sm:hidden text-[10px] font-mono text-ink/60">Hold card to zoom</span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 gap-1.5 sm:gap-2.5">
                     {state.activeRacers.map((r) => {
                       const owner = state.players.find((p) => p.id === r.ownerId);
                       const status = r.eliminated

@@ -223,3 +223,9 @@
 .animate-ticker {
   animation: tickerIn 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+.no-callout {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

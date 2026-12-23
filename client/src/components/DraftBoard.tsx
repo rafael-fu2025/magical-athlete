@@ -67,7 +67,8 @@ export function DraftBoard({ state, myPlayerId, onDraftPick }: DraftBoardProps) 
       </div>
 
       {/* Face-up Racer Pool */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
+      <p className="sm:hidden text-[11px] font-mono text-ink/65 text-center">Tip: Hold any card to zoom in · Tap to draft</p>
+      <div className="grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-3">
         {draft.pool.map((rid) => (
           <RacerCard
             key={rid}
