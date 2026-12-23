@@ -187,7 +187,7 @@ export function RacerCard({
             disabled ? 'opacity-55 grayscale-[35%]' : '',
           ].join(' ')}
         >
-          <div className="relative w-full aspect-[854/1184] bg-ink overflow-hidden">
+          <div className="relative w-full aspect-[840/1164] bg-ink overflow-hidden">
             <img
               src={artSrc}
               alt={`${racer.name} racer card`}
