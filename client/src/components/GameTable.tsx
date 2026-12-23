@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   RACERS,
   TRACKS,
@@ -30,6 +30,8 @@ interface GameTableProps {
   onOpenRules: () => void;
 }
 
+type MobileTab = 'track' | 'standings' | 'chat';
+
 export function GameTable({
   state,
   myPlayerId,
@@ -43,12 +45,29 @@ export function GameTable({
   const [selectedPicks, setSelectedPicks] = useState<RacerId[]>([]);
   const [muted, setMuted] = useState(isSfxMuted());
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
-  const [diceRollKey, setDiceRollKey] = useState(0);
-  const [diceRolling, setDiceRolling] = useState(false);
   const [confettiKey, setConfettiKey] = useState(0);
   const [confettiGrand, setConfettiGrand] = useState(false);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('track');
 
-  const lastRollSigRef = useRef<string>('');
+  // Compute deterministic roll signature synchronously during render so diceRolling
+  // is IMMEDIATELY true on the exact render a new die roll arrives (zero race condition!)
+  const latestRollLogId = useMemo(() => {
+    for (let i = state.log.length - 1; i >= 0; i--) {
+      if (state.log[i].kind === 'roll') return state.log[i].id;
+    }
+    return state.log[state.log.length - 1]?.id ?? '';
+  }, [state.log]);
+
+  const currentRollSig = state.lastDieRoll
+    ? `${state.raceNumber}:${state.lastDieRoll.racerInstanceId}:${state.lastDieRoll.value}:${latestRollLogId}`
+    : '';
+
+  const [completedRollSig, setCompletedRollSig] = useState<string>(currentRollSig);
+
+  // Synchronously true whenever a brand-new roll hasn't finished tumbling yet
+  const diceRolling = Boolean(
+    state.phase === 'RACING' && currentRollSig && currentRollSig !== completedRollSig,
+  );
 
   const voice = useVoiceChat(true);
 
@@ -60,23 +79,10 @@ export function GameTable({
 
   useEffect(() => {
     setSelectedPicks([]);
-    if (state.phase !== 'RACING') setDiceRolling(false);
-  }, [state.phase, state.raceNumber]);
-
-  // Trigger Three.js 3D dice tumble whenever any player or bot rolls
-  useEffect(() => {
-    if (!state.lastDieRoll) return;
-    const latestLogId = state.log[state.log.length - 1]?.id ?? '';
-    const sig = `${state.lastDieRoll.value}-${state.lastDieRoll.racerInstanceId}-${latestLogId}`;
-    if (sig !== lastRollSigRef.current) {
-      lastRollSigRef.current = sig;
-      setDiceRolling(true);
-      setDiceRollKey((k) => k + 1);
-      sfx.roll();
+    if (state.phase !== 'RACING') {
+      setCompletedRollSig(currentRollSig);
     }
-  }, [state.lastDieRoll, state.log]);
-
-
+  }, [state.phase, state.raceNumber, currentRollSig]);
 
   // Countdown timer display
   useEffect(() => {
@@ -129,34 +135,68 @@ export function GameTable({
     });
   };
 
+  const standingsCard = (
+    <div className="ink-card bg-white rounded-2xl p-3.5 space-y-2">
+      <h3 className="font-display text-xs uppercase tracking-wider border-b-2 border-ink/15 pb-1.5">
+        Championship Standings
+      </h3>
+      {sortedStandings.map((p, idx) => (
+        <div
+          key={p.id}
+          className="flex items-center justify-between gap-2 text-xs py-1 border-b border-ink/10 last:border-b-0"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-mono font-bold text-ink/50 w-4">{idx + 1}.</span>
+            <span
+              className="w-2.5 h-2.5 rounded-full border border-ink shrink-0"
+              style={{ backgroundColor: p.color }}
+            />
+            <span className="font-bold truncate">
+              {getAvatarIcon(p.avatarId)} {p.name}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 font-mono font-bold shrink-0">
+            {p.goldChips.length > 0 && <span>🥇{p.goldChips.length}</span>}
+            {p.silverChips.length > 0 && <span>🥈{p.silverChips.length}</span>}
+            {p.bronzeChips > 0 && <span>★{p.bronzeChips}</span>}
+            <span className="px-1.5 py-0.5 rounded bg-marigold/40 border border-ink">
+              {p.points}pt
+            </span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <div className="min-h-dvh flex flex-col pb-safe">
       <ConfettiOverlay burstKey={confettiKey} grand={confettiGrand} />
       <div className="h-2 cmyk-stripe border-b-2 border-ink" />
 
-      {/* Top Match Bar */}
-      <header className="bg-white border-b-2 border-ink px-3 sm:px-5 py-2.5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="font-display text-base sm:text-lg tracking-tight truncate">
+      {/* Responsive Top Match Bar */}
+      <header className="bg-white border-b-2 border-ink px-2.5 sm:px-5 py-2">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+            <span className="font-display text-sm sm:text-lg tracking-tight truncate">
               MAGICAL ATHLETE
             </span>
-            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-paper border-2 border-ink">
+            <span className="font-mono text-[11px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 rounded bg-paper border-2 border-ink">
               {state.roomCode}
             </span>
             {state.raceNumber > 0 && (
-              <span className="hidden sm:inline font-mono text-xs font-bold px-2 py-0.5 rounded bg-marigold border-2 border-ink">
-                Race {state.raceNumber}/4 · {TRACKS[state.currentTrack].name}
+              <span className="font-mono text-[10px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 rounded bg-marigold border-2 border-ink">
+                R{state.raceNumber}/4
+                <span className="hidden sm:inline"> · {TRACKS[state.currentTrack].name}</span>
               </span>
             )}
             {secondsLeft !== null && (
               <span
                 className={[
-                  'font-mono text-xs font-bold px-2 py-0.5 rounded border-2 border-ink',
+                  'font-mono text-[11px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 rounded border-2 border-ink',
                   secondsLeft <= 10 ? 'bg-vermilion text-white animate-pulse' : 'bg-paper',
                 ].join(' ')}
               >
-                ⏱ {secondsLeft}s
+                ⏱{secondsLeft}s
               </span>
             )}
           </div>
@@ -174,7 +214,7 @@ export function GameTable({
             <button
               type="button"
               onClick={() => setMuted(toggleSfxMute())}
-              className="ink-btn px-2.5 py-1 rounded-lg bg-white text-xs font-bold"
+              className="ink-btn px-2 sm:px-2.5 py-1 rounded-lg bg-white text-xs font-bold"
               title="Toggle Sound Effects"
             >
               {muted ? '🔇' : '🔊'}
@@ -182,14 +222,14 @@ export function GameTable({
             <button
               type="button"
               onClick={onOpenRules}
-              className="ink-btn px-2.5 py-1 rounded-lg bg-white text-xs font-bold"
+              className="ink-btn px-2 sm:px-2.5 py-1 rounded-lg bg-white text-xs font-bold"
             >
               📖 <span className="hidden sm:inline">Rules</span>
             </button>
             <button
               type="button"
               onClick={onLeaveRoom}
-              className="ink-btn px-2.5 py-1 rounded-lg bg-vermilion text-white text-xs font-bold"
+              className="ink-btn px-2 sm:px-2.5 py-1 rounded-lg bg-vermilion text-white text-xs font-bold"
             >
               Leave
             </button>
@@ -198,7 +238,7 @@ export function GameTable({
       </header>
 
       {error && (
-        <div className="max-w-7xl w-full mx-auto px-4 pt-3">
+        <div className="max-w-7xl w-full mx-auto px-3 sm:px-4 pt-3">
           <div className="px-3 py-2 rounded-xl bg-vermilion/15 border-2 border-vermilion text-xs font-bold text-vermilion">
             {error}
           </div>
@@ -206,7 +246,7 @@ export function GameTable({
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 space-y-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-2.5 sm:px-5 py-3 sm:py-4 space-y-4">
         {/* PHASE 1: SNAKE DRAFT */}
         {state.phase === 'DRAFTING' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -230,13 +270,13 @@ export function GameTable({
         {state.phase === 'RACE_PICK' && me && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <div className="lg:col-span-9 space-y-4">
-              <div className="ink-card bg-white rounded-2xl p-5 space-y-4">
+              <div className="ink-card bg-white rounded-2xl p-3.5 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-mono font-bold uppercase text-vermilion">
                       Race {state.raceNumber} of 4 · {TRACKS[state.currentTrack].name}
                     </p>
-                    <h2 className="font-display text-2xl">
+                    <h2 className="font-display text-xl sm:text-2xl">
                       Pick {neededPicks} Racer{neededPicks > 1 ? 's' : ''} in Secret
                     </h2>
                     <p className="text-xs text-ink/70 mt-0.5">
@@ -253,7 +293,7 @@ export function GameTable({
                         sfx.draft();
                         onAction({ type: 'RACE_PICK_SUBMIT', racerIds: selectedPicks });
                       }}
-                      className="ink-btn px-5 py-2.5 rounded-xl bg-kelly text-white font-display text-sm disabled:opacity-45"
+                      className="ink-btn w-full sm:w-auto px-5 py-2.5 rounded-xl bg-kelly text-white font-display text-sm disabled:opacity-45"
                     >
                       LOCK IN RACER{neededPicks > 1 ? 'S' : ''} ✓
                     </button>
@@ -265,7 +305,7 @@ export function GameTable({
                 </div>
 
                 {/* Lock-in status pills */}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5 sm:gap-2">
                   {state.players.map((p) => (
                     <div
                       key={p.id}
@@ -282,8 +322,8 @@ export function GameTable({
                   ))}
                 </div>
 
-                {/* Remaining Hand */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                {/* Remaining Hand (2-up on mobile!) */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3 pt-1">
                   {me.hand.map((rid) => (
                     <RacerCard
                       key={rid}
@@ -311,184 +351,195 @@ export function GameTable({
 
         {/* PHASE 3 & 4: PRE_RACE & RACING */}
         {(state.phase === 'PRE_RACE' || state.phase === 'RACING') && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <div className="lg:col-span-9 space-y-4">
-              {/* Oval Stadium Racetrack with Center Action Infield & Three.js 3D Die */}
-              <TrackBoard
-                state={state}
-                diceRolling={diceRolling}
-                onRacerFinishedAnimation={() => {
-                  setConfettiGrand(false);
-                  setConfettiKey((k) => k + 1);
-                  sfx.finish();
-                }}
-              >
-                <div className="flex items-center justify-center gap-3 sm:gap-5 px-2">
-                  {/* Interactive Three.js 3D Die */}
-                  <Dice3D
-                    value={state.lastDieRoll?.value ?? 6}
-                    rollKey={diceRollKey}
-                    canRoll={isMyTurnToRoll && !diceRolling}
-                    onRollClick={handleRollDie}
-                    onRollComplete={() => setDiceRolling(false)}
-                    size={96}
-                  />
-
-                  <div className="flex flex-col items-center sm:items-start text-center sm:text-left gap-1.5 min-w-0 flex-1 max-w-lg">
-                    {/* Live Comic Event Ticker */}
-                    {latestLog && (
-                      <div
-                        key={latestLog.id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border-2 border-ink text-[11px] font-semibold text-ink max-w-full truncate animate-ticker"
-                        title={latestLog.text}
-                      >
-                        <span className="truncate">{latestLog.text}</span>
-                      </div>
-                    )}
-
-                    {isMyTurnToRoll && activeRacer ? (
-                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
-                        <p className="text-xs font-bold">
-                          Your turn with {RACERS[activeRacer.racerId].badge}{' '}
-                          {RACERS[activeRacer.racerId].name}!
-                        </p>
-                        <button
-                          type="button"
-                          disabled={diceRolling}
-                          onClick={handleRollDie}
-                          className="ink-btn px-5 py-2 rounded-xl bg-vermilion text-white font-display text-sm tracking-wide disabled:opacity-50"
-                        >
-                          {diceRolling ? '🎲 ROLLING...' : '🎲 ROLL DIE'}
-                        </button>
-                      </div>
-                    ) : state.pendingChoice ? (
-                      <div className="w-full">
-                        <p className="text-xs font-bold mb-1.5">{state.pendingChoice.prompt}</p>
-                        {isMyPendingChoice ? (
-                          <div className="flex flex-wrap justify-center sm:justify-start gap-1.5">
-                            {(state.pendingChoice.options ?? []).map((opt) => (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                title={opt.detail}
-                                onClick={() => {
-                                  if (opt.id === 'roll') sfx.roll();
-                                  else sfx.power();
-                                  onAction({
-                                    type: 'RESOLVE_CHOICE',
-                                    choiceId: state.pendingChoice!.id,
-                                    optionId: opt.id,
-                                  });
-                                }}
-                                className={[
-                                  'ink-btn px-3 py-1 rounded-xl text-xs font-bold',
-                                  opt.id === 'roll' || opt.id === 'confirm'
-                                    ? 'bg-marigold text-ink'
-                                    : 'bg-white text-ink hover:bg-cobalt hover:text-white',
-                                ].join(' ')}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-xs font-mono text-ink/65">
-                            Waiting for{' '}
-                            {state.players.find((p) => p.id === state.pendingChoice?.playerId)?.name}
-                            ...
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-xs font-mono font-bold text-ink/75">
-                        {activePlayer?.name}&apos;s turn
-                        {activeRacer ? ` (${RACERS[activeRacer.racerId].name})` : ''}...
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </TrackBoard>
-
-              {/* Active Racers Lineup */}
-              <div>
-                <h3 className="font-display text-xs uppercase tracking-wider text-ink/70 mb-2">
-                  Active Racers on Track
-                </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-                  {state.activeRacers.map((r) => {
-                    const owner = state.players.find((p) => p.id === r.ownerId);
-                    const status = r.eliminated
-                      ? 'OUT'
-                      : r.finishedPlace === 1
-                      ? '1ST'
-                      : r.finishedPlace === 2
-                      ? '2ND'
-                      : r.tripped
-                      ? 'TRIPPED'
-                      : `SP ${r.position}`;
-                    return (
-                      <RacerCard
-                        key={r.instanceId}
-                        racerId={r.racerId}
-                        copiedPowerId={r.effectivePowerId}
-                        compact
-                        selected={state.currentTurnRacerInstanceId === r.instanceId}
-                        disabled={r.eliminated}
-                        ownerColor={owner?.color}
-                        ownerName={owner?.name}
-                        statusTag={status}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
+          <div className="space-y-3">
+            {/* Mobile Tab Switcher (< lg) */}
+            <div className="lg:hidden grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-xl border-2 border-ink shadow-[2px_2px_0_#111114]">
+              {(
+                [
+                  { id: 'track', label: '🏁 Race' },
+                  { id: 'standings', label: '🏆 Scores' },
+                  { id: 'chat', label: `💬 Feed (${chat.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMobileTab(tab.id)}
+                  className={[
+                    'py-1.5 px-2 rounded-lg text-xs font-display tracking-tight transition-colors',
+                    mobileTab === tab.id
+                      ? 'bg-marigold text-ink border-2 border-ink'
+                      : 'text-ink/70 hover:bg-paper',
+                  ].join(' ')}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
-            {/* Right Sidebar: Standings + Chaos Feed / Chat */}
-            <aside className="lg:col-span-3 space-y-4">
-              <div className="ink-card bg-white rounded-2xl p-3.5 space-y-2">
-                <h3 className="font-display text-xs uppercase tracking-wider border-b-2 border-ink/15 pb-1.5">
-                  Championship Standings
-                </h3>
-                {sortedStandings.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 text-xs py-1 border-b border-ink/10 last:border-b-0"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-mono font-bold text-ink/50 w-4">{idx + 1}.</span>
-                      <span
-                        className="w-2.5 h-2.5 rounded-full border border-ink shrink-0"
-                        style={{ backgroundColor: p.color }}
-                      />
-                      <span className="font-bold truncate">
-                        {getAvatarIcon(p.avatarId)} {p.name}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 font-mono font-bold shrink-0">
-                      {p.goldChips.length > 0 && <span>🥇{p.goldChips.length}</span>}
-                      {p.silverChips.length > 0 && <span>🥈{p.silverChips.length}</span>}
-                      {p.bronzeChips > 0 && <span>★{p.bronzeChips}</span>}
-                      <span className="px-1.5 py-0.5 rounded bg-marigold/40 border border-ink">
-                        {p.points}pt
-                      </span>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Primary Race Track & Active Racers */}
+              <div
+                className={[
+                  'lg:col-span-9 space-y-4',
+                  mobileTab !== 'track' ? 'hidden lg:block' : '',
+                ].join(' ')}
+              >
+                <TrackBoard
+                  state={state}
+                  diceRolling={diceRolling}
+                  onRacerFinishedAnimation={() => {
+                    setConfettiGrand(false);
+                    setConfettiKey((k) => k + 1);
+                    sfx.finish();
+                  }}
+                >
+                  <div className="flex items-center justify-center gap-3 sm:gap-5 px-1 sm:px-2">
+                    {/* Interactive Three.js 3D Die */}
+                    <Dice3D
+                      value={state.lastDieRoll?.value ?? 6}
+                      rollSig={currentRollSig}
+                      canRoll={isMyTurnToRoll && !diceRolling}
+                      onRollClick={handleRollDie}
+                      onRollComplete={(doneSig) => setCompletedRollSig(doneSig)}
+                      size={88}
+                    />
+
+                    <div className="flex flex-col items-start text-left gap-1.5 min-w-0 flex-1 max-w-lg">
+                      {latestLog && (
+                        <div
+                          key={latestLog.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border-2 border-ink text-[11px] font-semibold text-ink max-w-full truncate animate-ticker"
+                          title={latestLog.text}
+                        >
+                          <span className="truncate">{latestLog.text}</span>
+                        </div>
+                      )}
+
+                      {isMyTurnToRoll && activeRacer ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-bold">
+                            Your turn: {RACERS[activeRacer.racerId].badge}{' '}
+                            {RACERS[activeRacer.racerId].name}
+                          </p>
+                          <button
+                            type="button"
+                            disabled={diceRolling}
+                            onClick={handleRollDie}
+                            className="ink-btn px-4 sm:px-5 py-2 rounded-xl bg-vermilion text-white font-display text-xs sm:text-sm tracking-wide disabled:opacity-50"
+                          >
+                            {diceRolling ? '🎲 ROLLING...' : '🎲 ROLL DIE'}
+                          </button>
+                        </div>
+                      ) : state.pendingChoice ? (
+                        <div className="w-full">
+                          <p className="text-xs font-bold mb-1.5">{state.pendingChoice.prompt}</p>
+                          {isMyPendingChoice ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {(state.pendingChoice.options ?? []).map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  title={opt.detail}
+                                  onClick={() => {
+                                    if (opt.id === 'roll') sfx.roll();
+                                    else sfx.power();
+                                    onAction({
+                                      type: 'RESOLVE_CHOICE',
+                                      choiceId: state.pendingChoice!.id,
+                                      optionId: opt.id,
+                                    });
+                                  }}
+                                  className={[
+                                    'ink-btn px-3 py-1.5 rounded-xl text-xs font-bold',
+                                    opt.id === 'roll' || opt.id === 'confirm'
+                                      ? 'bg-marigold text-ink'
+                                      : 'bg-white text-ink hover:bg-cobalt hover:text-white',
+                                  ].join(' ')}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs font-mono text-ink/65">
+                              Waiting for{' '}
+                              {
+                                state.players.find((p) => p.id === state.pendingChoice?.playerId)
+                                  ?.name
+                              }
+                              ...
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-xs font-mono font-bold text-ink/75">
+                          {diceRolling
+                            ? 'Rolling die...'
+                            : `${activePlayer?.name}'s turn${
+                                activeRacer ? ` (${RACERS[activeRacer.racerId].name})` : ''
+                              }...`}
+                        </p>
+                      )}
                     </div>
                   </div>
-                ))}
+                </TrackBoard>
+
+                {/* Active Racers Lineup (2-up on mobile, 4-up on desktop) */}
+                <div>
+                  <h3 className="font-display text-xs uppercase tracking-wider text-ink/70 mb-2">
+                    Active Racers on Track
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
+                    {state.activeRacers.map((r) => {
+                      const owner = state.players.find((p) => p.id === r.ownerId);
+                      const status = r.eliminated
+                        ? 'OUT'
+                        : r.finishedPlace === 1
+                        ? '1ST'
+                        : r.finishedPlace === 2
+                        ? '2ND'
+                        : r.tripped
+                        ? 'TRIPPED'
+                        : `SP ${r.position}`;
+                      return (
+                        <RacerCard
+                          key={r.instanceId}
+                          racerId={r.racerId}
+                          copiedPowerId={r.effectivePowerId}
+                          compact
+                          selected={state.currentTurnRacerInstanceId === r.instanceId}
+                          disabled={r.eliminated}
+                          ownerColor={owner?.color}
+                          ownerName={owner?.name}
+                          statusTag={status}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              <ChatPanel log={state.log} chat={chat} onSendChat={onSendChat} />
-            </aside>
+              {/* Right Sidebar on Desktop / Tabbed Views on Mobile */}
+              <aside className="lg:col-span-3 space-y-4">
+                <div className={mobileTab === 'standings' ? 'block' : 'hidden lg:block'}>
+                  {standingsCard}
+                </div>
+                <div className={mobileTab === 'chat' ? 'block' : 'hidden lg:block'}>
+                  <ChatPanel log={state.log} chat={chat} onSendChat={onSendChat} />
+                </div>
+              </aside>
+            </div>
           </div>
         )}
 
         {/* PHASE 5: RACE SUMMARY */}
         {state.phase === 'RACE_SUMMARY' && (
-          <div className="max-w-2xl mx-auto ink-card bg-white rounded-2xl p-6 space-y-5 text-center animate-pop">
+          <div className="max-w-2xl mx-auto ink-card bg-white rounded-2xl p-5 sm:p-6 space-y-5 text-center animate-pop">
             <p className="text-xs font-mono font-bold uppercase tracking-widest text-vermilion">
               Race {state.raceNumber} of 4 Complete
             </p>
-            <h2 className="font-display text-3xl">CHECKERED FLAG! 🏁</h2>
+            <h2 className="font-display text-2xl sm:text-3xl">CHECKERED FLAG! 🏁</h2>
 
             {(() => {
               const last = state.raceHistory[state.raceHistory.length - 1];
@@ -546,7 +597,7 @@ export function GameTable({
                   sfx.draft();
                   onAction({ type: 'NEXT_RACE' });
                 }}
-                className="ink-btn px-6 py-3 rounded-xl bg-kelly text-white font-display text-base"
+                className="ink-btn w-full sm:w-auto px-6 py-3 rounded-xl bg-kelly text-white font-display text-base"
               >
                 START RACE {state.raceNumber + 1} →
               </button>
@@ -560,16 +611,16 @@ export function GameTable({
 
         {/* PHASE 6: GAME OVER PODIUM */}
         {state.phase === 'GAME_OVER' && (
-          <div className="max-w-2xl mx-auto ink-card bg-white rounded-2xl p-6 space-y-5 text-center animate-pop">
+          <div className="max-w-2xl mx-auto ink-card bg-white rounded-2xl p-5 sm:p-6 space-y-5 text-center animate-pop">
             <p className="text-xs font-mono font-bold uppercase tracking-widest text-vermilion">
               All 4 Races Complete
             </p>
-            <h2 className="font-display text-3xl sm:text-4xl">CHAMPIONSHIP PODIUM 🏆</h2>
+            <h2 className="font-display text-2xl sm:text-4xl">CHAMPIONSHIP PODIUM 🏆</h2>
             {(() => {
               const topPts = sortedStandings[0]?.points ?? 0;
               const winners = sortedStandings.filter((p) => p.points === topPts);
               return (
-                <p className="text-base font-bold">
+                <p className="text-sm sm:text-base font-bold">
                   {winners.length > 1
                     ? `It's a tie! ${winners.map((w) => w.name).join(' & ')} celebrate together with ${topPts} points!`
                     : `${winners[0]?.name} wins the championship with ${topPts} points!`}
@@ -582,22 +633,22 @@ export function GameTable({
                 <div
                   key={p.id}
                   className={[
-                    'flex items-center justify-between px-4 py-3 rounded-xl border-2 border-ink',
+                    'flex items-center justify-between px-3 sm:px-4 py-3 rounded-xl border-2 border-ink',
                     idx === 0 ? 'bg-marigold/45' : 'bg-paper',
                   ].join(' ')}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="font-display text-lg w-6">#{idx + 1}</span>
-                    <span className="font-bold">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-display text-base sm:text-lg w-6 shrink-0">#{idx + 1}</span>
+                    <span className="font-bold truncate">
                       {getAvatarIcon(p.avatarId)} {p.name}
                     </span>
                   </div>
-                  <div className="font-mono text-xs font-bold flex items-center gap-2">
-                    <span>🥇 {p.goldChips.reduce((a, b) => a + b, 0)}</span>
-                    <span>🥈 {p.silverChips.reduce((a, b) => a + b, 0)}</span>
-                    <span>★ {p.bronzeChips}</span>
-                    <span className="text-sm bg-white px-2 py-0.5 rounded border border-ink">
-                      {p.points} pts
+                  <div className="font-mono text-xs font-bold flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <span>🥇{p.goldChips.reduce((a, b) => a + b, 0)}</span>
+                    <span>🥈{p.silverChips.reduce((a, b) => a + b, 0)}</span>
+                    <span>★{p.bronzeChips}</span>
+                    <span className="text-xs sm:text-sm bg-white px-2 py-0.5 rounded border border-ink">
+                      {p.points}pt
                     </span>
                   </div>
                 </div>
@@ -612,7 +663,7 @@ export function GameTable({
                     sfx.draft();
                     onAction({ type: 'PLAY_AGAIN' });
                   }}
-                  className="ink-btn px-6 py-3 rounded-xl bg-vermilion text-white font-display text-base"
+                  className="ink-btn w-full sm:w-auto px-6 py-3 rounded-xl bg-vermilion text-white font-display text-base"
                 >
                   NEW CHAMPIONSHIP 🏁
                 </button>
@@ -620,7 +671,7 @@ export function GameTable({
               <button
                 type="button"
                 onClick={onLeaveRoom}
-                className="ink-btn px-5 py-3 rounded-xl bg-paper font-display text-sm"
+                className="ink-btn w-full sm:w-auto px-5 py-3 rounded-xl bg-paper font-display text-sm"
               >
                 BACK TO LOBBY
               </button>

@@ -1625,6 +1625,16 @@ export function applyAction(
       racerId: action.racerId,
     });
 
+    // Randomize the remaining draft pool from the undrafted deck on every single pick
+    if (state.draft.pickIndex < state.draft.pickOrder.length) {
+      const nextPoolSize = state.draft.pool.length;
+      if (nextPoolSize > 0) {
+        const combined = shuffle([...state.draft.pool, ...state.deck], rng);
+        state.draft.pool = combined.slice(0, nextPoolSize);
+        state.deck = combined.slice(nextPoolSize);
+      }
+    }
+
     // Check if round finished
     if (state.draft.pickIndex >= state.draft.pickOrder.length) {
       if (state.draft.round < state.draft.totalRounds) {

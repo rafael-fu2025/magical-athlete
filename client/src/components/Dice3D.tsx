@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { sfx } from '../lib/sound';
 
 interface Dice3DProps {
   /** Target rolled face (1-6) */
   value: number;
-  /** Incrementing key to re-trigger a 3D throw animation even if the same value is rolled twice */
-  rollKey: number;
+  /** Unique roll signature string; whenever this changes to a non-empty new value, the die tumbles */
+  rollSig: string;
   /** Whether the local player can click the die to roll */
   canRoll?: boolean;
   onRollClick?: () => void;
-  /** Fires right when the 3D die finishes landing and stops */
-  onRollComplete?: () => void;
+  /** Fires right when the 3D die finishes landing and stops, passing the completed rollSig */
+  onRollComplete?: (completedSig: string) => void;
   size?: number;
 }
 
@@ -40,11 +41,9 @@ function createFaceTexture(val: number): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Warm paper ivory face
   ctx.fillStyle = '#FFFDF5';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle corner pop-art halftone tint
   ctx.fillStyle = 'rgba(17, 17, 20, 0.045)';
   for (let y = 16; y < size; y += 22) {
     for (let x = 16; x < size; x += 22) {
@@ -54,12 +53,10 @@ function createFaceTexture(val: number): THREE.CanvasTexture {
     }
   }
 
-  // Crisp inner ink frame
   ctx.strokeStyle = '#111114';
   ctx.lineWidth = 10;
   ctx.strokeRect(10, 10, size - 20, size - 20);
 
-  // Colored accent hairline
   ctx.strokeStyle = PIP_COLORS[val] ?? '#111114';
   ctx.lineWidth = 4;
   ctx.strokeRect(20, 20, size - 40, size - 40);
@@ -105,24 +102,20 @@ function createFaceTexture(val: number): THREE.CanvasTexture {
   const pips = coords[val] ?? coords[1];
 
   for (const [x, y] of pips) {
-    // Drop offset shadow
     ctx.fillStyle = '#111114';
     ctx.beginPath();
     ctx.arc(x + 3, y + 3, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pip fill
     ctx.fillStyle = PIP_COLORS[val] ?? '#111114';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pip outline
     ctx.strokeStyle = '#111114';
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Glossy highlight dot
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
     ctx.beginPath();
     ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.22, 0, Math.PI * 2);
@@ -135,20 +128,19 @@ function createFaceTexture(val: number): THREE.CanvasTexture {
   return tex;
 }
 
-// Target Euler rotations that bring the requested face value cleanly toward the camera (+Z)
 function targetEulerForValue(val: number): THREE.Euler {
   switch (val) {
-    case 1: // +Y -> +Z
+    case 1:
       return new THREE.Euler(Math.PI / 2, 0, 0);
-    case 2: // +Z -> +Z
+    case 2:
       return new THREE.Euler(0, 0, 0);
-    case 3: // +X -> +Z
+    case 3:
       return new THREE.Euler(0, -Math.PI / 2, 0);
-    case 4: // -X -> +Z
+    case 4:
       return new THREE.Euler(0, Math.PI / 2, 0);
-    case 5: // -Z -> +Z
+    case 5:
       return new THREE.Euler(0, Math.PI, 0);
-    case 6: // -Y -> +Z
+    case 6:
       return new THREE.Euler(-Math.PI / 2, 0, 0);
     default:
       return new THREE.Euler(0, 0, 0);
@@ -157,7 +149,7 @@ function targetEulerForValue(val: number): THREE.Euler {
 
 export function Dice3D({
   value,
-  rollKey,
+  rollSig,
   canRoll = false,
   onRollClick,
   onRollComplete,
@@ -167,9 +159,11 @@ export function Dice3D({
   const [webglFailed, setWebglFailed] = useState(false);
   const onRollCompleteRef = useRef(onRollComplete);
   onRollCompleteRef.current = onRollComplete;
+  const lastTriggeredSigRef = useRef<string>(rollSig);
 
   const animStateRef = useRef({
     rolling: false,
+    activeSig: '',
     startTime: 0,
     duration: 1700,
     startEuler: new THREE.Euler(0.35, 0.45, 0.1),
@@ -182,15 +176,25 @@ export function Dice3D({
     animStateRef.current.canRoll = canRoll;
   }, [canRoll]);
 
-  // Trigger a fresh slow, weighty 3D tumble whenever rollKey increments
+  // Trigger a fresh slow, weighty 3D tumble whenever rollSig changes to a new roll
   useEffect(() => {
-    if (rollKey <= 0) {
+    if (!rollSig) {
+      lastTriggeredSigRef.current = '';
+      animStateRef.current.rolling = false;
       animStateRef.current.endEuler = targetEulerForValue(value);
       return;
     }
 
+    if (rollSig === lastTriggeredSigRef.current) {
+      animStateRef.current.endEuler = targetEulerForValue(value);
+      return;
+    }
+
+    lastTriggeredSigRef.current = rollSig;
+    sfx.roll();
+
     if (webglFailed) {
-      const t = window.setTimeout(() => onRollCompleteRef.current?.(), 900);
+      const t = window.setTimeout(() => onRollCompleteRef.current?.(rollSig), 1100);
       return () => window.clearTimeout(t);
     }
 
@@ -204,10 +208,11 @@ export function Dice3D({
       end.z - spinsZ,
     );
     animStateRef.current.endEuler = end;
+    animStateRef.current.activeSig = rollSig;
     animStateRef.current.startTime = performance.now();
     animStateRef.current.rolling = true;
     animStateRef.current.burstTime = -1;
-  }, [rollKey, value, webglFailed]);
+  }, [rollSig, value, webglFailed]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -236,7 +241,6 @@ export function Dice3D({
     camera.position.set(0, 0.35, 4.45);
     camera.lookAt(0, 0, 0);
 
-    // Bright stadium three-point lighting
     const ambient = new THREE.AmbientLight(0xffffff, 1.35);
     scene.add(ambient);
 
@@ -248,7 +252,6 @@ export function Dice3D({
     rimLight.position.set(-4, -2, 3);
     scene.add(rimLight);
 
-    // Rounded 3D Die
     const geometry = new RoundedBoxGeometry(1.55, 1.55, 1.55, 4, 0.22);
     const textures = FACE_VALUES.map((v) => createFaceTexture(v));
     const materials = textures.map(
@@ -263,7 +266,6 @@ export function Dice3D({
     die.rotation.copy(animStateRef.current.endEuler);
     scene.add(die);
 
-    // Soft elliptical ground shadow that squashes/grows with bounce height
     const shadowGeo = new THREE.CircleGeometry(0.95, 28);
     const shadowMat = new THREE.MeshBasicMaterial({
       color: 0x111114,
@@ -275,7 +277,6 @@ export function Dice3D({
     shadow.position.y = -1.05;
     scene.add(shadow);
 
-    // CMYK impact burst sparks
     const sparkColors = [0xf04523, 0xf7c927, 0x209e4f, 0x2d88df, 0xe383b8];
     const sparks: Array<{ mesh: THREE.Mesh; vel: THREE.Vector3 }> = [];
     const sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
@@ -306,7 +307,6 @@ export function Dice3D({
       if (st.rolling) {
         const elapsed = now - st.startTime;
         const t = Math.min(1, elapsed / st.duration);
-        // Smooth quartic ease-out so the die decelerates dramatically before stopping
         const easeOut = 1 - Math.pow(1 - t, 4);
         die.rotation.set(
           THREE.MathUtils.lerp(st.startEuler.x, st.endEuler.x, easeOut),
@@ -314,7 +314,6 @@ export function Dice3D({
           THREE.MathUtils.lerp(st.startEuler.z, st.endEuler.z, easeOut),
         );
 
-        // Three readable gravity bounces before settling
         let hopY = 0;
         if (t < 0.52) {
           const u = t / 0.52;
@@ -331,11 +330,9 @@ export function Dice3D({
         }
         die.position.y = hopY;
 
-        // Slight impact squash on floor contact
         const squash = hopY < 0.05 && t > 0.48 ? 1.07 : 1;
         die.scale.set(squash, 1 / squash, squash);
 
-        // Shadow tracks height
         const sScale = Math.max(0.5, 1 - hopY * 0.42);
         shadow.scale.set(sScale, sScale, 1);
         shadowMat.opacity = Math.max(0.05, 0.2 - hopY * 0.12);
@@ -346,11 +343,10 @@ export function Dice3D({
           die.position.y = 0;
           die.scale.set(1, 1, 1);
           die.rotation.copy(st.endEuler);
-          // Notify parent that the die has stopped so racer movement can begin
-          onRollCompleteRef.current?.();
+          const doneSig = st.activeSig;
+          onRollCompleteRef.current?.(doneSig);
         }
       } else {
-        // Gentle inviting idle float when it's your turn to roll
         const pulse = st.canRoll ? Math.sin(now * 0.0045) : Math.sin(now * 0.002);
         die.position.y = st.canRoll ? Math.abs(pulse) * 0.11 : pulse * 0.025;
         die.rotation.set(
@@ -362,7 +358,6 @@ export function Dice3D({
         shadowMat.opacity = 0.16;
       }
 
-      // Animate landing spark burst
       if (st.burstTime > 0) {
         const bt = (now - st.burstTime) / 560;
         if (bt >= 1) {

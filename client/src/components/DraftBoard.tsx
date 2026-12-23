@@ -20,7 +20,7 @@ export function DraftBoard({ state, myPlayerId, onDraftPick }: DraftBoardProps) 
   return (
     <div className="space-y-4">
       {/* Draft Header & Snake Order */}
-      <div className="ink-card bg-white rounded-2xl p-4">
+      <div className="ink-card bg-white rounded-2xl p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div>
             <p className="text-xs font-mono font-bold uppercase tracking-wider text-ink/60">
@@ -67,7 +67,7 @@ export function DraftBoard({ state, myPlayerId, onDraftPick }: DraftBoardProps) 
       </div>
 
       {/* Face-up Racer Pool */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
         {draft.pool.map((rid) => (
           <RacerCard
             key={rid}
@@ -87,7 +87,7 @@ export function DraftBoard({ state, myPlayerId, onDraftPick }: DraftBoardProps) 
 
       {/* My Drafted Team */}
       {me && (
-        <div className="ink-card bg-white rounded-2xl p-4">
+        <div className="ink-card bg-white rounded-2xl p-3 sm:p-4">
           <h3 className="font-display text-sm uppercase tracking-wide mb-2">
             Your Recruited Team ({me.hand.length})
           </h3>
