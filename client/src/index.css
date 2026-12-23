@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    min-height: 100dvh;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+}
+
+.ink-card {
+  border: 2px solid #111114;
+  box-shadow: 4px 4px 0 #111114;
+}
+
+.ink-card-sm {
+  border: 2px solid #111114;
+  box-shadow: 2px 2px 0 #111114;
+}
+
+.ink-btn {
+  border: 2px solid #111114;
+  box-shadow: 3px 3px 0 #111114;
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+.ink-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #111114;
+}
+
+.ink-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #111114;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.cmyk-stripe {
+  background: repeating-linear-gradient(
+    90deg,
+    #f04523 0 20%,
+    #f7c927 20% 40%,
+    #209e4f 40% 60%,
+    #2d88df 60% 80%,
+    #e383b8 80% 100%
+  );
+}
+
+@keyframes popIn {
+  0% {
+    transform: scale(0.88);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-pop {
+  animation: popIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

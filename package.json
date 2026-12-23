@@ -1,0 +1,24 @@
+{
+  "name": "magical-athlete-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@magical-athlete/shared",
+    "dev:server": "npm run build:shared && npm run dev --workspace=@magical-athlete/server",
+    "dev:client": "npm run build:shared && npm run dev --workspace=@magical-athlete/client",
+    "build": "npm run build:shared && npm run build --workspace=@magical-athlete/server && npm run build --workspace=@magical-athlete/client",
+    "start": "npm run start --workspace=@magical-athlete/server",
+    "play": "npm run build && npm run start",
+    "test": "npm run build:shared && npm run test --workspace=@magical-athlete/shared && npm run test --workspace=@magical-athlete/server",
+    "typecheck": "npm run build:shared && npm run typecheck --workspace=@magical-athlete/shared && npm run typecheck --workspace=@magical-athlete/server && npm run typecheck --workspace=@magical-athlete/client"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  }
+}
