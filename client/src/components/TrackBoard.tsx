@@ -8,6 +8,7 @@ import {
   type TrackSpace,
 } from '@magical-athlete/shared';
 import { sfx } from '../lib/sound';
+import { Tooltip } from './Tooltip';
 
 interface TrackBoardProps {
   state: PublicGameState;
@@ -321,12 +322,11 @@ export function TrackBoard({
           )}
 
           {isCorner2 && (
-            <span
-              title="Corner 2 (Blimp switches from +3 to -1)"
-              className="text-[9px] font-mono font-bold bg-ink text-marigold px-1 rounded"
-            >
-              C2
-            </span>
+            <Tooltip content="Corner 2 — Blimp switches from +3 to -1">
+              <span className="text-[9px] font-mono font-bold bg-ink text-marigold px-1 rounded cursor-help">
+                C2
+              </span>
+            </Tooltip>
           )}
         </div>
 
@@ -354,9 +354,11 @@ export function TrackBoard({
               const isActive = state.currentTurnRacerInstanceId === r.instanceId;
               const hopKey = hoppingIds[r.instanceId] ?? 0;
               return (
-                <div
+                <Tooltip
                   key={`${r.instanceId}-${hopKey}`}
-                  title={`${def.name} (${owner?.name ?? 'Player'})${r.tripped ? ' — TRIPPED' : ''}`}
+                  content={`${def.name} (${owner?.name ?? 'Player'})${r.tripped ? ' — TRIPPED' : ''}`}
+                >
+                <div
                   style={{ borderColor: owner?.color ?? '#111114' }}
                   className={[
                     'relative flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white border-[2.5px] sm:border-[3px] shadow-sm text-xs sm:text-sm',
@@ -377,6 +379,7 @@ export function TrackBoard({
                     </span>
                   )}
                 </div>
+                </Tooltip>
               );
             })}
           </div>

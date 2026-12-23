@@ -15,6 +15,7 @@ import { ChatPanel } from './ChatPanel';
 import { VoiceBar } from './VoiceBar';
 import { Dice3D } from './Dice3D';
 import { ConfettiOverlay } from './ConfettiOverlay';
+import { Tooltip } from './Tooltip';
 import { getAvatarIcon } from '../lib/profile';
 import { isSfxMuted, sfx, toggleSfxMute } from '../lib/sound';
 import { useVoiceChat } from '../lib/voice';
@@ -211,14 +212,15 @@ export function GameTable({
               onLeave={voice.leaveVoice}
               onToggleMute={voice.toggleMute}
             />
-            <button
-              type="button"
-              onClick={() => setMuted(toggleSfxMute())}
-              className="ink-btn px-2 sm:px-2.5 py-1 rounded-lg bg-white text-xs font-bold"
-              title="Toggle Sound Effects"
-            >
-              {muted ? '🔇' : '🔊'}
-            </button>
+            <Tooltip content={muted ? 'Unmute sound effects' : 'Mute sound effects'} placement="bottom">
+              <button
+                type="button"
+                onClick={() => setMuted(toggleSfxMute())}
+                className="ink-btn px-2 sm:px-2.5 py-1 rounded-lg bg-white text-xs font-bold"
+              >
+                {muted ? '🔇' : '🔊'}
+              </button>
+            </Tooltip>
             <button
               type="button"
               onClick={onOpenRules}
@@ -407,13 +409,14 @@ export function GameTable({
 
                     <div className="flex flex-col items-start text-left gap-1.5 min-w-0 flex-1 max-w-lg">
                       {latestLog && (
-                        <div
-                          key={latestLog.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border-2 border-ink text-[11px] font-semibold text-ink max-w-full truncate animate-ticker"
-                          title={latestLog.text}
-                        >
-                          <span className="truncate">{latestLog.text}</span>
-                        </div>
+                        <Tooltip content={latestLog.text} className="inline-flex max-w-full">
+                          <div
+                            key={latestLog.id}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border-2 border-ink text-[11px] font-semibold text-ink max-w-full truncate animate-ticker"
+                          >
+                            <span className="truncate">{latestLog.text}</span>
+                          </div>
+                        </Tooltip>
                       )}
 
                       {isMyTurnToRoll && activeRacer ? (
@@ -437,28 +440,28 @@ export function GameTable({
                           {isMyPendingChoice ? (
                             <div className="flex flex-wrap gap-1.5">
                               {(state.pendingChoice.options ?? []).map((opt) => (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  title={opt.detail}
-                                  onClick={() => {
-                                    if (opt.id === 'roll') sfx.roll();
-                                    else sfx.power();
-                                    onAction({
-                                      type: 'RESOLVE_CHOICE',
-                                      choiceId: state.pendingChoice!.id,
-                                      optionId: opt.id,
-                                    });
-                                  }}
-                                  className={[
-                                    'ink-btn px-3 py-1.5 rounded-xl text-xs font-bold',
-                                    opt.id === 'roll' || opt.id === 'confirm'
-                                      ? 'bg-marigold text-ink'
-                                      : 'bg-white text-ink hover:bg-cobalt hover:text-white',
-                                  ].join(' ')}
-                                >
-                                  {opt.label}
-                                </button>
+                                <Tooltip key={opt.id} content={opt.detail}>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (opt.id === 'roll') sfx.roll();
+                                      else sfx.power();
+                                      onAction({
+                                        type: 'RESOLVE_CHOICE',
+                                        choiceId: state.pendingChoice!.id,
+                                        optionId: opt.id,
+                                      });
+                                    }}
+                                    className={[
+                                      'ink-btn px-3 py-1.5 rounded-xl text-xs font-bold',
+                                      opt.id === 'roll' || opt.id === 'confirm'
+                                        ? 'bg-marigold text-ink'
+                                        : 'bg-white text-ink hover:bg-cobalt hover:text-white',
+                                    ].join(' ')}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                </Tooltip>
                               ))}
                             </div>
                           ) : (

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { sfx } from '../lib/sound';
+import { Tooltip } from './Tooltip';
 
 interface Dice3DProps {
   /** Target rolled face (1-6) */
@@ -410,26 +411,27 @@ export function Dice3D({
   }
 
   return (
-    <button
-      type="button"
-      disabled={!canRoll}
-      onClick={canRoll ? onRollClick : undefined}
-      title={canRoll ? 'Click to roll the 3D die!' : `Last roll: ${value}`}
-      aria-label={canRoll ? 'Roll 3D die' : `Die showing ${value}`}
-      style={{ width: size, height: size }}
-      className={[
-        'relative shrink-0 rounded-2xl flex items-center justify-center transition-transform focus:outline-none',
-        canRoll
-          ? 'cursor-pointer hover:scale-105 active:scale-95 ring-2 ring-marigold bg-marigold/15'
-          : 'cursor-default',
-      ].join(' ')}
-    >
-      <div ref={mountRef} style={{ width: size, height: size }} />
-      {canRoll && (
-        <span className="pointer-events-none absolute -bottom-1.5 px-1.5 py-0.5 rounded-full bg-vermilion text-white font-mono text-[9px] font-bold border border-ink shadow-sm animate-bounce">
-          TAP!
-        </span>
-      )}
-    </button>
+    <Tooltip content={canRoll ? 'Tap or click to roll the 3D die!' : `Last roll: ${value}`}>
+      <button
+        type="button"
+        disabled={!canRoll}
+        onClick={canRoll ? onRollClick : undefined}
+        aria-label={canRoll ? 'Roll 3D die' : `Die showing ${value}`}
+        style={{ width: size, height: size }}
+        className={[
+          'relative shrink-0 rounded-2xl flex items-center justify-center transition-transform focus:outline-none',
+          canRoll
+            ? 'cursor-pointer hover:scale-105 active:scale-95 ring-2 ring-marigold bg-marigold/15'
+            : 'cursor-default',
+        ].join(' ')}
+      >
+        <div ref={mountRef} style={{ width: size, height: size }} />
+        {canRoll && (
+          <span className="pointer-events-none absolute -bottom-1.5 px-1.5 py-0.5 rounded-full bg-vermilion text-white font-mono text-[9px] font-bold border border-ink shadow-sm animate-bounce">
+            TAP!
+          </span>
+        )}
+      </button>
+    </Tooltip>
   );
 }

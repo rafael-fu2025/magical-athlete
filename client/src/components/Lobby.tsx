@@ -9,6 +9,8 @@ import {
 import { AVATARS, getAvatarIcon, type PlayerProfile } from '../lib/profile';
 import { RacerCard } from './RacerCard';
 import { sfx } from '../lib/sound';
+import { SelectDropdown } from './SelectDropdown';
+import { Tooltip } from './Tooltip';
 
 const FEATURED_RACERS: RacerId[] = ['banana', 'leaptoad', 'centaur', 'legs'];
 
@@ -183,19 +185,38 @@ export function Lobby({
                   <label className="block text-xs font-mono font-bold uppercase text-ink/70 mb-1.5">
                     4-Race Track Schedule
                   </label>
-                  <select
+                  <SelectDropdown<TrackSchedulePreset>
                     disabled={!isHost}
+                    ariaLabel="4-Race Track Schedule"
                     value={state.settings.trackSchedule}
-                    onChange={(e) =>
-                      onUpdateSettings({ trackSchedule: e.target.value as TrackSchedulePreset })
-                    }
-                    className="w-full px-3 py-2 rounded-xl border-2 border-ink bg-paper text-xs font-bold"
-                  >
-                    <option value="standard">Official: Mild → Wild → Mild → Wild</option>
-                    <option value="wild_first">Wild First: Wild → Mild → Wild → Mild</option>
-                    <option value="all_mild">All Mild Mile (4x)</option>
-                    <option value="all_wild">All Wild Wilds (4x Chaos)</option>
-                  </select>
+                    onChange={(trackSchedule) => onUpdateSettings({ trackSchedule })}
+                    options={[
+                      {
+                        value: 'standard',
+                        label: 'Official: Mild → Wild → Mild → Wild',
+                        badge: 'CMYK',
+                        description: 'Alternating Mild Mile and Wild Wilds tracks',
+                      },
+                      {
+                        value: 'wild_first',
+                        label: 'Wild First: Wild → Mild → Wild → Mild',
+                        badge: 'WILD',
+                        description: 'Kick off Race 1 with hazards & arrows immediately',
+                      },
+                      {
+                        value: 'all_mild',
+                        label: 'All Mild Mile (4x)',
+                        badge: 'PURE',
+                        description: 'Pure racer powers with no track hazards',
+                      },
+                      {
+                        value: 'all_wild',
+                        label: 'All Wild Wilds (4x Chaos)',
+                        badge: 'CHAOS',
+                        description: 'Maximum trips, boost arrows, and bonus stars',
+                      },
+                    ]}
+                  />
                 </div>
 
                 {state.players.length === 3 && (
@@ -306,23 +327,23 @@ export function Lobby({
               </label>
               <div className="grid grid-cols-4 sm:grid-cols-8 lg:grid-cols-4 gap-2">
                 {AVATARS.map((av) => (
-                  <button
-                    key={av.id}
-                    type="button"
-                    onClick={() => {
-                      setAvatarId(av.id);
-                      sfx.click();
-                    }}
-                    className={[
-                      'py-2 rounded-xl border-2 text-lg flex items-center justify-center transition-transform',
-                      avatarId === av.id
-                        ? 'bg-marigold border-ink shadow-[2px_2px_0_#111114] -translate-y-0.5'
-                        : 'bg-paper border-ink/25 hover:border-ink',
-                    ].join(' ')}
-                    title={av.label}
-                  >
-                    {av.icon}
-                  </button>
+                  <Tooltip key={av.id} content={av.label} className="flex w-full">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarId(av.id);
+                        sfx.click();
+                      }}
+                      className={[
+                        'w-full py-2 rounded-xl border-2 text-lg flex items-center justify-center transition-transform',
+                        avatarId === av.id
+                          ? 'bg-marigold border-ink shadow-[2px_2px_0_#111114] -translate-y-0.5'
+                          : 'bg-paper border-ink/25 hover:border-ink',
+                      ].join(' ')}
+                    >
+                      {av.icon}
+                    </button>
+                  </Tooltip>
                 ))}
               </div>
             </div>
@@ -349,17 +370,19 @@ export function Lobby({
 
               {/* Solo vs Bots Quick Start */}
               <div className="flex items-center gap-2">
-                <select
+                <SelectDropdown<number>
+                  ariaLabel="Number of AI Bots"
+                  className="w-36 shrink-0"
                   value={botCount}
-                  onChange={(e) => setBotCount(Number(e.target.value))}
-                  className="px-3 py-2.5 rounded-xl border-2 border-ink bg-paper text-xs font-mono font-bold"
-                >
-                  <option value={1}>1 Bot (2P)</option>
-                  <option value={2}>2 Bots (3P)</option>
-                  <option value={3}>3 Bots (4P)</option>
-                  <option value={4}>4 Bots (5P)</option>
-                  <option value={5}>5 Bots (6P)</option>
-                </select>
+                  onChange={(val) => setBotCount(val)}
+                  options={[
+                    { value: 1, label: '1 Bot (2P)', description: 'Double-racer duel' },
+                    { value: 2, label: '2 Bots (3P)', description: '3-player sprint' },
+                    { value: 3, label: '3 Bots (4P)', description: 'Classic 4-player chaos' },
+                    { value: 4, label: '4 Bots (5P)', description: 'Crowded track' },
+                    { value: 5, label: '5 Bots (6P)', description: 'Full 6-player stadium' },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={() => {

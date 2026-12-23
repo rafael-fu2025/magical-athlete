@@ -178,7 +178,6 @@ export function RacerCard({
           style={tiltStyle}
           aria-disabled={disabled || !onClick}
           aria-label={`${racer.name} — ${powerSource.powerTitle}: ${powerSource.powerText}. Hold to preview.`}
-          title={`${racer.name}: ${powerSource.powerText} (Hold to zoom)`}
           className={[
             'group card-sheen no-callout relative flex flex-col text-left bg-ink rounded-xl sm:rounded-2xl overflow-hidden transition-all duration-150 animate-pop select-none',
             selected
