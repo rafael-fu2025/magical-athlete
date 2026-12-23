@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   RACERS,
   TRACKS,
@@ -6,10 +7,23 @@ import {
   type PublicGameState,
   type TrackSpace,
 } from '@magical-athlete/shared';
+import { sfx } from '../lib/sound';
 
 interface TrackBoardProps {
   state: PublicGameState;
-  children?: React.ReactNode; // Center stadium infield slot (action banner / die)
+  children?: React.ReactNode; // Center stadium infield slot (action banner / 3D die)
+}
+
+interface FloatingCallout {
+  id: number;
+  spaceIndex: number;
+  text: string;
+  tone: 'move' | 'warp' | 'trip' | 'finish' | 'star';
+}
+
+interface WarpFlash {
+  id: number;
+  spaceIndex: number;
 }
 
 const TILE_BG: Record<TrackSpace['color'], string> = {
@@ -20,6 +34,14 @@ const TILE_BG: Record<TrackSpace['color'], string> = {
   green: '#209E4F',
   blue: '#2D88DF',
   red: '#F04523',
+};
+
+const CALLOUT_STYLE: Record<FloatingCallout['tone'], string> = {
+  move: 'bg-white text-ink border-ink',
+  warp: 'bg-cobalt text-white border-ink',
+  trip: 'bg-vermilion text-white border-ink',
+  finish: 'bg-marigold text-ink border-ink',
+  star: 'bg-kelly text-white border-ink',
 };
 
 // Map space index (0..30) to 14x4 CSS grid coordinates (1-indexed)
@@ -38,14 +60,155 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
   const track = TRACKS[state.currentTrack];
   const playersById = new Map<string, PlayerState>(state.players.map((p) => [p.id, p]));
 
+  // Animated display positions so tokens hop tile-by-tile instead of teleporting
+  const [displayPos, setDisplayPos] = useState<Record<string, number>>({});
+  const [hoppingIds, setHoppingIds] = useState<Record<string, number>>({});
+  const [flashingTiles, setFlashingTiles] = useState<Record<number, number>>({});
+  const [callouts, setCallouts] = useState<FloatingCallout[]>([]);
+  const [warps, setWarps] = useState<WarpFlash[]>([]);
+
+  const prevSnapRef = useRef<
+    Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }>
+  >({});
+  const timersRef = useRef<number[]>([]);
+  const fxIdRef = useRef(1);
+
+  const pushCallout = (spaceIndex: number, text: string, tone: FloatingCallout['tone']) => {
+    const id = fxIdRef.current++;
+    setCallouts((prev) => [...prev.slice(-8), { id, spaceIndex, text, tone }]);
+    const t = window.setTimeout(() => {
+      setCallouts((prev) => prev.filter((c) => c.id !== id));
+    }, 1050);
+    timersRef.current.push(t);
+  };
+
+  const pushWarp = (spaceIndex: number) => {
+    const id = fxIdRef.current++;
+    setWarps((prev) => [...prev.slice(-8), { id, spaceIndex }]);
+    const t = window.setTimeout(() => {
+      setWarps((prev) => prev.filter((w) => w.id !== id));
+    }, 540);
+    timersRef.current.push(t);
+  };
+
+  const flashTile = (spaceIndex: number) => {
+    const token = fxIdRef.current++;
+    setFlashingTiles((prev) => ({ ...prev, [spaceIndex]: token }));
+    const t = window.setTimeout(() => {
+      setFlashingTiles((prev) => {
+        if (prev[spaceIndex] !== token) return prev;
+        const copy = { ...prev };
+        delete copy[spaceIndex];
+        return copy;
+      });
+    }, 480);
+    timersRef.current.push(t);
+  };
+
+  // Reset animation snapshots when a new race starts
+  useEffect(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+    const initPos: Record<string, number> = {};
+    const initSnap: Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }> = {};
+    for (const r of state.activeRacers) {
+      const clamped = Math.max(0, Math.min(30, r.position));
+      initPos[r.instanceId] = clamped;
+      initSnap[r.instanceId] = { pos: clamped, tripped: r.tripped, finishedPlace: r.finishedPlace };
+    }
+    setDisplayPos(initPos);
+    prevSnapRef.current = initSnap;
+  }, [state.raceNumber, state.currentTrack]);
+
+  // Animate position hops, warps, trips, and finishes whenever activeRacers updates
+  useEffect(() => {
+    const nextSnap: Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }> = {};
+
+    for (const r of state.activeRacers) {
+      const targetPos = Math.max(0, Math.min(30, r.position));
+      const prev = prevSnapRef.current[r.instanceId];
+      nextSnap[r.instanceId] = {
+        pos: targetPos,
+        tripped: r.tripped,
+        finishedPlace: r.finishedPlace,
+      };
+
+      if (!prev) {
+        setDisplayPos((cur) => ({ ...cur, [r.instanceId]: targetPos }));
+        continue;
+      }
+
+      const delta = targetPos - prev.pos;
+      if (delta !== 0) {
+        const absDelta = Math.abs(delta);
+        if (absDelta > 8) {
+          // Big jump / warp / swap: portal ring at origin & destination
+          pushWarp(prev.pos);
+          pushWarp(targetPos);
+          flashTile(targetPos);
+          sfx.warp();
+          setDisplayPos((cur) => ({ ...cur, [r.instanceId]: targetPos }));
+          setHoppingIds((cur) => ({ ...cur, [r.instanceId]: fxIdRef.current++ }));
+          pushCallout(targetPos, 'WARP!', 'warp');
+        } else {
+          // Smooth hop-by-hop stepping along the track
+          const stepDir = delta > 0 ? 1 : -1;
+          for (let s = 1; s <= absDelta; s++) {
+            const stepPos = prev.pos + s * stepDir;
+            const t = window.setTimeout(() => {
+              setDisplayPos((cur) => ({ ...cur, [r.instanceId]: stepPos }));
+              setHoppingIds((cur) => ({ ...cur, [r.instanceId]: fxIdRef.current++ }));
+              flashTile(stepPos);
+              sfx.hop(s - 1);
+
+              if (s === absDelta) {
+                const space = track.spaces[stepPos];
+                if (space?.type === 'star') {
+                  sfx.star();
+                  pushCallout(stepPos, '★ +1 PT', 'star');
+                } else {
+                  pushCallout(stepPos, delta > 0 ? `+${delta}` : `${delta}`, 'move');
+                }
+              }
+            }, s * 115);
+            timersRef.current.push(t);
+          }
+        }
+      }
+
+      if (!prev.tripped && r.tripped) {
+        sfx.trip();
+        pushCallout(targetPos, 'TRIPPED! 💫', 'trip');
+      }
+
+      if (!prev.finishedPlace && r.finishedPlace) {
+        pushCallout(30, r.finishedPlace === 1 ? '🥇 1ST!' : '🥈 2ND!', 'finish');
+      }
+    }
+
+    prevSnapRef.current = nextSnap;
+  }, [state.activeRacers, track.spaces]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
   const racersBySpace = new Map<number, ActiveRacer[]>();
   for (const r of state.activeRacers) {
     if (r.eliminated) continue;
-    const pos = Math.max(0, Math.min(30, r.position));
+    const pos = Math.max(0, Math.min(30, displayPos[r.instanceId] ?? r.position));
     const list = racersBySpace.get(pos) ?? [];
     list.push(r);
     racersBySpace.set(pos, list);
   }
+
+  const activeRacerPos = (() => {
+    const ar = state.activeRacers.find((r) => r.instanceId === state.currentTurnRacerInstanceId);
+    if (!ar || ar.eliminated) return -1;
+    return Math.max(0, Math.min(30, displayPos[ar.instanceId] ?? ar.position));
+  })();
 
   return (
     <div className="w-full overflow-x-auto pb-1">
@@ -54,13 +217,18 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
           className="grid gap-1"
           style={{
             gridTemplateColumns: 'repeat(14, minmax(0, 1fr))',
-            gridTemplateRows: 'minmax(74px, auto) minmax(74px, auto) minmax(74px, auto) minmax(74px, auto)',
+            gridTemplateRows:
+              'minmax(74px, auto) minmax(74px, auto) minmax(74px, auto) minmax(74px, auto)',
           }}
         >
           {track.spaces.map((space) => {
             const placement = getGridPlacement(space.index);
             const occupants = racersBySpace.get(space.index) ?? [];
             const isCorner2 = space.index === track.corner2Index;
+            const isFlashing = flashingTiles[space.index] !== undefined;
+            const isActiveTile = space.index === activeRacerPos;
+            const tileCallouts = callouts.filter((c) => c.spaceIndex === space.index);
+            const tileWarps = warps.filter((w) => w.spaceIndex === space.index);
 
             return (
               <div
@@ -71,10 +239,33 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
                   backgroundColor: TILE_BG[space.color],
                 }}
                 className={[
-                  'relative rounded-lg border-2 border-ink flex flex-col justify-between p-1 select-none',
+                  'relative rounded-lg border-2 border-ink flex flex-col justify-between p-1 select-none transition-shadow',
                   space.index === 30 ? 'ring-2 ring-white' : '',
+                  isActiveTile ? 'ring-2 ring-marigold' : '',
+                  isFlashing ? 'animate-tile-flash' : '',
                 ].join(' ')}
               >
+                {/* Warp portal ring overlay */}
+                {tileWarps.map((w) => (
+                  <span
+                    key={w.id}
+                    className="pointer-events-none absolute inset-1 rounded-full border-4 border-white animate-warp-ring z-30"
+                  />
+                ))}
+
+                {/* Floating comic callouts */}
+                {tileCallouts.map((c) => (
+                  <span
+                    key={c.id}
+                    className={[
+                      'pointer-events-none absolute -top-2 left-1/2 z-40 whitespace-nowrap px-1.5 py-0.5 rounded-md border-2 font-mono text-[10px] font-extrabold shadow-sm animate-float-callout',
+                      CALLOUT_STYLE[c.tone],
+                    ].join(' ')}
+                  >
+                    {c.text}
+                  </span>
+                ))}
+
                 {/* Top row: space index / special label */}
                 <div className="flex items-start justify-between gap-0.5 leading-none">
                   {space.type === 'start' ? (
@@ -125,15 +316,17 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
                       const owner = playersById.get(r.ownerId);
                       const def = RACERS[r.racerId];
                       const isActive = state.currentTurnRacerInstanceId === r.instanceId;
+                      const hopKey = hoppingIds[r.instanceId] ?? 0;
                       return (
                         <div
-                          key={r.instanceId}
+                          key={`${r.instanceId}-${hopKey}`}
                           title={`${def.name} (${owner?.name ?? 'Player'})${r.tripped ? ' — TRIPPED' : ''}`}
                           style={{ borderColor: owner?.color ?? '#111114' }}
                           className={[
-                            'relative flex items-center justify-center w-7 h-7 rounded-full bg-white border-[3px] shadow-sm text-sm transition-transform animate-pop',
-                            r.tripped ? 'rotate-90 opacity-75' : '',
-                            isActive ? 'scale-110 ring-2 ring-ink z-20' : '',
+                            'relative flex items-center justify-center w-7 h-7 rounded-full bg-white border-[3px] shadow-sm text-sm',
+                            hopKey > 0 ? 'animate-token-hop' : 'animate-pop',
+                            r.tripped ? 'rotate-90 opacity-80 animate-trip-shake' : '',
+                            isActive ? 'scale-110 animate-active-halo z-20' : '',
                           ].join(' ')}
                         >
                           <span>{def.badge}</span>
@@ -161,7 +354,7 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
             style={{ gridColumn: '2 / span 12', gridRow: '2 / span 2' }}
             className="bg-paper rounded-xl border-2 border-ink p-3 flex flex-col justify-between overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-ink/15 pb-2">
+            <div className="flex items-center justify-between gap-2 border-b border-ink/15 pb-1.5">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={[

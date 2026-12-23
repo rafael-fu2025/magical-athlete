@@ -213,5 +213,5 @@ io.on('connection', (socket) => {
 });
 
 httpServer.listen(PORT, '0.0.0.0', () => {
-  console.log(`🏁 Magical Athlete server listening on http://0.0.0.0:${PORT}`);
+  console.log(`🏁 Magical Athlete server listening on http://localhost:${PORT}`);
 });

@@ -6,7 +6,9 @@ let muted = typeof window !== 'undefined' && localStorage.getItem(MUTE_KEY) === 
 function getCtx(): AudioContext | null {
   if (muted || typeof window === 'undefined') return null;
   if (!ctx) {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (AudioCtx) ctx = new AudioCtx();
   }
   if (ctx?.state === 'suspended') {
@@ -27,44 +29,110 @@ export function toggleSfxMute(): boolean {
   return muted;
 }
 
-function tone(freq: number, duration: number, type: OscillatorType = 'triangle', gainVal = 0.08, delay = 0): void {
+function tone(
+  freq: number,
+  duration: number,
+  type: OscillatorType = 'triangle',
+  gainVal = 0.08,
+  delay = 0,
+  endFreq?: number,
+): void {
   const c = getCtx();
   if (!c) return;
+  const now = c.currentTime + delay;
   const osc = c.createOscillator();
   const gain = c.createGain();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, c.currentTime + delay);
-  gain.gain.setValueAtTime(gainVal, c.currentTime + delay);
-  gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + delay + duration);
+  osc.frequency.setValueAtTime(freq, now);
+  if (endFreq !== undefined) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+  }
+  gain.gain.setValueAtTime(gainVal, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
   osc.connect(gain);
   gain.connect(c.destination);
-  osc.start(c.currentTime + delay);
-  osc.stop(c.currentTime + delay + duration);
+  osc.start(now);
+  osc.stop(now + duration + 0.01);
+}
+
+function noiseBurst(duration: number, gainVal = 0.05, delay = 0, filterFreq = 1800): void {
+  const c = getCtx();
+  if (!c) return;
+  const now = c.currentTime + delay;
+  const sampleCount = Math.max(1, Math.floor(c.sampleRate * duration));
+  const buffer = c.createBuffer(1, sampleCount, c.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < sampleCount; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.35));
+  }
+  const src = c.createBufferSource();
+  src.buffer = buffer;
+
+  const filter = c.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(filterFreq, now);
+
+  const gain = c.createGain();
+  gain.gain.setValueAtTime(gainVal, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(c.destination);
+  src.start(now);
 }
 
 export const sfx = {
-  click: () => tone(520, 0.05, 'square', 0.04),
+  click: () => {
+    tone(560, 0.045, 'triangle', 0.045);
+    noiseBurst(0.02, 0.025, 0, 2600);
+  },
+  cardFlip: () => {
+    noiseBurst(0.05, 0.045, 0, 2400);
+    tone(380, 0.06, 'triangle', 0.04, 0.01, 620);
+  },
   draft: () => {
+    noiseBurst(0.04, 0.035, 0, 2200);
     tone(440, 0.08, 'triangle', 0.07, 0);
-    tone(660, 0.11, 'triangle', 0.07, 0.06);
+    tone(660, 0.12, 'triangle', 0.075, 0.06);
   },
   roll: () => {
-    tone(240, 0.04, 'square', 0.05, 0);
-    tone(320, 0.04, 'square', 0.05, 0.045);
-    tone(480, 0.08, 'triangle', 0.07, 0.09);
+    // Tactile 3D dice rattle + bounce clacks
+    const clacks = [0, 0.065, 0.14, 0.23, 0.34, 0.47];
+    clacks.forEach((d, i) => {
+      noiseBurst(0.035, 0.055 - i * 0.005, d, 1400 + i * 240);
+      tone(220 + i * 45, 0.035, 'square', 0.028, d);
+    });
+    // Final settle pop
+    tone(520, 0.09, 'triangle', 0.07, 0.56, 740);
+  },
+  hop: (stepIndex = 0) => {
+    const base = 360 + Math.min(stepIndex, 10) * 38;
+    tone(base, 0.075, 'sine', 0.065, 0, base * 1.38);
+  },
+  warp: () => {
+    tone(260, 0.22, 'sine', 0.075, 0, 1080);
+    tone(520, 0.18, 'triangle', 0.05, 0.07, 1440);
+  },
+  star: () => {
+    tone(784, 0.08, 'triangle', 0.075, 0);
+    tone(1046, 0.11, 'triangle', 0.08, 0.06);
+    tone(1318, 0.16, 'sine', 0.075, 0.13);
   },
   power: () => {
-    tone(587, 0.08, 'sawtooth', 0.05, 0);
+    tone(587, 0.08, 'sawtooth', 0.045, 0, 698);
     tone(880, 0.14, 'triangle', 0.07, 0.07);
   },
   trip: () => {
-    tone(220, 0.12, 'sawtooth', 0.06, 0);
-    tone(140, 0.18, 'sawtooth', 0.06, 0.09);
+    tone(260, 0.12, 'sawtooth', 0.06, 0, 120);
+    tone(160, 0.2, 'triangle', 0.065, 0.09, 85);
+    noiseBurst(0.07, 0.04, 0.02, 700);
   },
   finish: () => {
-    tone(523, 0.1, 'triangle', 0.09, 0);
-    tone(659, 0.1, 'triangle', 0.09, 0.09);
-    tone(784, 0.12, 'triangle', 0.09, 0.18);
-    tone(1046, 0.28, 'triangle', 0.1, 0.28);
+    tone(523, 0.11, 'triangle', 0.09, 0);
+    tone(659, 0.11, 'triangle', 0.09, 0.09);
+    tone(784, 0.13, 'triangle', 0.095, 0.18);
+    tone(1046, 0.32, 'triangle', 0.11, 0.28);
+    tone(1318, 0.36, 'sine', 0.07, 0.32);
   },
 };

@@ -58,8 +58,12 @@
 
 @keyframes popIn {
   0% {
-    transform: scale(0.88);
+    transform: scale(0.86);
     opacity: 0;
+  }
+  70% {
+    transform: scale(1.03);
+    opacity: 1;
   }
   100% {
     transform: scale(1);
@@ -68,5 +72,154 @@
 }
 
 .animate-pop {
-  animation: popIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: popIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Racer token hop arc between track spaces */
+@keyframes tokenHop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  35% {
+    transform: translateY(-13px) scale(0.92, 1.12);
+  }
+  75% {
+    transform: translateY(2px) scale(1.12, 0.88);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+.animate-token-hop {
+  animation: tokenHop 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Warp / swap portal pulse */
+@keyframes warpRing {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.animate-warp-ring {
+  animation: warpRing 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Floating comic callout (+4, WARP!, TRIPPED!) */
+@keyframes floatCallout {
+  0% {
+    transform: translate(-50%, 6px) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    transform: translate(-50%, -6px) scale(1.08);
+    opacity: 1;
+  }
+  80% {
+    transform: translate(-50%, -18px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -26px) scale(0.92);
+    opacity: 0;
+  }
+}
+
+.animate-float-callout {
+  animation: floatCallout 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Tile trail flash when a racer hops across it */
+@keyframes tileFlash {
+  0% {
+    box-shadow: inset 0 0 0 3px #ffffff, 0 0 12px rgba(247, 201, 39, 0.85);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0px rgba(255, 255, 255, 0), 0 0 0 rgba(247, 201, 39, 0);
+  }
+}
+
+.animate-tile-flash {
+  animation: tileFlash 480ms ease-out;
+}
+
+/* Trip spin-wobble */
+@keyframes tripShake {
+  0%, 100% {
+    transform: rotate(90deg) translateX(0);
+  }
+  25% {
+    transform: rotate(78deg) translateX(-3px);
+  }
+  50% {
+    transform: rotate(102deg) translateX(3px);
+  }
+  75% {
+    transform: rotate(84deg) translateX(-2px);
+  }
+}
+
+.animate-trip-shake {
+  animation: tripShake 380ms ease-in-out;
+}
+
+/* Active racer spotlight pulse */
+@keyframes activeHalo {
+  0%, 100% {
+    box-shadow: 0 0 0 2px #111114, 0 0 0 5px rgba(247, 201, 39, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 0 2px #111114, 0 0 0 8px rgba(240, 69, 35, 0.6);
+  }
+}
+
+.animate-active-halo {
+  animation: activeHalo 1.2s ease-in-out infinite;
+}
+
+/* Card glossy sheen sweep on hover */
+.card-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.card-sheen::after {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.36) 50%,
+    transparent 62%
+  );
+  transform: translateX(-110%) rotate(8deg);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.card-sheen:hover::after {
+  transform: translateX(110%) rotate(8deg);
+}
+
+/* Comic ticker slide-in */
+@keyframes tickerIn {
+  0% {
+    transform: translateY(-8px) scale(0.95);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-ticker {
+  animation: tickerIn 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

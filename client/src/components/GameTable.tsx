@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   RACERS,
   TRACKS,
@@ -13,6 +13,8 @@ import { TrackBoard } from './TrackBoard';
 import { RacerCard } from './RacerCard';
 import { ChatPanel } from './ChatPanel';
 import { VoiceBar } from './VoiceBar';
+import { Dice3D } from './Dice3D';
+import { ConfettiOverlay } from './ConfettiOverlay';
 import { getAvatarIcon } from '../lib/profile';
 import { isSfxMuted, sfx, toggleSfxMute } from '../lib/sound';
 import { useVoiceChat } from '../lib/voice';
@@ -41,15 +43,47 @@ export function GameTable({
   const [selectedPicks, setSelectedPicks] = useState<RacerId[]>([]);
   const [muted, setMuted] = useState(isSfxMuted());
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [diceRollKey, setDiceRollKey] = useState(0);
+  const [confettiKey, setConfettiKey] = useState(0);
+  const [confettiGrand, setConfettiGrand] = useState(false);
+
+  const lastRollSigRef = useRef<string>('');
+  const prevFinishCountRef = useRef<number>(0);
+
   const voice = useVoiceChat(true);
 
   const me = state.players.find((p) => p.id === myPlayerId);
   const isHost = state.hostId === myPlayerId;
-  const neededPicks = racersPerRaceForPlayer(state as unknown as Parameters<typeof racersPerRaceForPlayer>[0]);
+  const neededPicks = racersPerRaceForPlayer(
+    state as unknown as Parameters<typeof racersPerRaceForPlayer>[0],
+  );
 
   useEffect(() => {
     setSelectedPicks([]);
   }, [state.phase, state.raceNumber]);
+
+  // Trigger Three.js 3D dice tumble whenever any player or bot rolls
+  useEffect(() => {
+    if (!state.lastDieRoll) return;
+    const latestLogId = state.log[state.log.length - 1]?.id ?? '';
+    const sig = `${state.lastDieRoll.value}-${state.lastDieRoll.racerInstanceId}-${latestLogId}`;
+    if (sig !== lastRollSigRef.current) {
+      lastRollSigRef.current = sig;
+      setDiceRollKey((k) => k + 1);
+      sfx.roll();
+    }
+  }, [state.lastDieRoll, state.log]);
+
+  // Trigger confetti when a racer crosses the finish line
+  useEffect(() => {
+    const finishCount = state.activeRacers.filter((r) => r.finishedPlace != null).length;
+    if (finishCount > prevFinishCountRef.current) {
+      setConfettiGrand(false);
+      setConfettiKey((k) => k + 1);
+      sfx.finish();
+    }
+    prevFinishCountRef.current = finishCount;
+  }, [state.activeRacers]);
 
   // Countdown timer display
   useEffect(() => {
@@ -66,23 +100,31 @@ export function GameTable({
     return () => clearInterval(id);
   }, [state.turnDeadlineAt]);
 
-  // Trigger sound effects on race summary / game over
+  // Trigger sound effects + grand confetti on race summary / game over
   useEffect(() => {
     if (state.phase === 'RACE_SUMMARY' || state.phase === 'GAME_OVER') {
       sfx.finish();
+      setConfettiGrand(true);
+      setConfettiKey((k) => k + 1);
     }
   }, [state.phase]);
 
   const activePlayerId = state.turnOrder[state.currentTurnPlayerIndex];
   const activePlayer = state.players.find((p) => p.id === activePlayerId);
   const activeRacer = state.activeRacers.find(
-    (r) => r.instanceId === state.currentTurnRacerInstanceId
+    (r) => r.instanceId === state.currentTurnRacerInstanceId,
   );
   const isMyTurnToRoll =
     state.phase === 'RACING' && !state.pendingChoice && activePlayerId === myPlayerId;
   const isMyPendingChoice = state.pendingChoice?.playerId === myPlayerId;
 
   const sortedStandings = [...state.players].sort((a, b) => b.points - a.points);
+  const latestLog = state.log[state.log.length - 1];
+
+  const handleRollDie = () => {
+    if (!isMyTurnToRoll) return;
+    onAction({ type: 'ROLL_DIE' });
+  };
 
   const togglePick = (rid: RacerId) => {
     setSelectedPicks((prev) => {
@@ -96,6 +138,7 @@ export function GameTable({
 
   return (
     <div className="min-h-dvh flex flex-col pb-safe">
+      <ConfettiOverlay burstKey={confettiKey} grand={confettiGrand} />
       <div className="h-2 cmyk-stripe border-b-2 border-ink" />
 
       {/* Top Match Bar */}
@@ -117,7 +160,7 @@ export function GameTable({
               <span
                 className={[
                   'font-mono text-xs font-bold px-2 py-0.5 rounded border-2 border-ink',
-                  secondsLeft <= 10 ? 'bg-vermilion text-white' : 'bg-paper',
+                  secondsLeft <= 10 ? 'bg-vermilion text-white animate-pulse' : 'bg-paper',
                 ].join(' ')}
               >
                 ⏱ {secondsLeft}s
@@ -178,7 +221,10 @@ export function GameTable({
               <DraftBoard
                 state={state}
                 myPlayerId={myPlayerId}
-                onDraftPick={(racerId) => onAction({ type: 'DRAFT_PICK', racerId })}
+                onDraftPick={(racerId) => {
+                  sfx.cardFlip();
+                  onAction({ type: 'DRAFT_PICK', racerId });
+                }}
               />
             </div>
             <div className="lg:col-span-3">
@@ -254,7 +300,7 @@ export function GameTable({
                       onClick={
                         !me.hasPickedForRace
                           ? () => {
-                              sfx.click();
+                              sfx.cardFlip();
                               togglePick(rid);
                             }
                           : undefined
@@ -274,80 +320,89 @@ export function GameTable({
         {(state.phase === 'PRE_RACE' || state.phase === 'RACING') && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <div className="lg:col-span-9 space-y-4">
-              {/* Oval Stadium Racetrack with Center Action Infield */}
+              {/* Oval Stadium Racetrack with Center Action Infield & Three.js 3D Die */}
               <TrackBoard state={state}>
-                <div className="flex flex-col items-center justify-center text-center gap-2 px-2">
-                  {state.lastDieRoll && (
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border-2 border-ink text-xs font-mono font-bold">
-                      <span>🎲 Last Roll:</span>
-                      <span className="text-base text-vermilion">{state.lastDieRoll.value}</span>
-                      {state.lastDieRoll.predicted !== undefined && (
-                        <span className="text-ink/65">(predicted {state.lastDieRoll.predicted})</span>
-                      )}
-                    </div>
-                  )}
+                <div className="flex items-center justify-center gap-3 sm:gap-5 px-2">
+                  {/* Interactive Three.js 3D Die */}
+                  <Dice3D
+                    value={state.lastDieRoll?.value ?? 6}
+                    rollKey={diceRollKey}
+                    canRoll={isMyTurnToRoll}
+                    onRollClick={handleRollDie}
+                    size={92}
+                  />
 
-                  {isMyTurnToRoll && activeRacer ? (
-                    <div className="flex flex-col items-center gap-2">
-                      <p className="text-xs font-bold">
-                        Your turn with {RACERS[activeRacer.racerId].badge}{' '}
-                        {RACERS[activeRacer.racerId].name}!
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          sfx.roll();
-                          onAction({ type: 'ROLL_DIE' });
-                        }}
-                        className="ink-btn px-6 py-2.5 rounded-xl bg-vermilion text-white font-display text-base tracking-wide"
+                  <div className="flex flex-col items-center sm:items-start text-center sm:text-left gap-1.5 min-w-0 flex-1 max-w-lg">
+                    {/* Live Comic Event Ticker */}
+                    {latestLog && (
+                      <div
+                        key={latestLog.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border-2 border-ink text-[11px] font-semibold text-ink max-w-full truncate animate-ticker"
+                        title={latestLog.text}
                       >
-                        🎲 ROLL DIE
-                      </button>
-                    </div>
-                  ) : state.pendingChoice ? (
-                    <div className="w-full max-w-xl">
-                      <p className="text-xs font-bold mb-2">{state.pendingChoice.prompt}</p>
-                      {isMyPendingChoice ? (
-                        <div className="flex flex-wrap justify-center gap-1.5">
-                          {(state.pendingChoice.options ?? []).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              title={opt.detail}
-                              onClick={() => {
-                                if (opt.id === 'roll') sfx.roll();
-                                else sfx.power();
-                                onAction({
-                                  type: 'RESOLVE_CHOICE',
-                                  choiceId: state.pendingChoice!.id,
-                                  optionId: opt.id,
-                                });
-                              }}
-                              className={[
-                                'ink-btn px-3 py-1.5 rounded-xl text-xs font-bold',
-                                opt.id === 'roll' || opt.id === 'confirm'
-                                  ? 'bg-marigold text-ink'
-                                  : 'bg-white text-ink hover:bg-cobalt hover:text-white',
-                              ].join(' ')}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs font-mono text-ink/65">
-                          Waiting for{' '}
-                          {state.players.find((p) => p.id === state.pendingChoice?.playerId)?.name}
-                          ...
+                        <span className="truncate">{latestLog.text}</span>
+                      </div>
+                    )}
+
+                    {isMyTurnToRoll && activeRacer ? (
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                        <p className="text-xs font-bold">
+                          Your turn with {RACERS[activeRacer.racerId].badge}{' '}
+                          {RACERS[activeRacer.racerId].name}!
                         </p>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-xs font-mono font-bold text-ink/75">
-                      {activePlayer?.name}&apos;s turn
-                      {activeRacer ? ` (${RACERS[activeRacer.racerId].name})` : ''}...
-                    </p>
-                  )}
+                        <button
+                          type="button"
+                          onClick={handleRollDie}
+                          className="ink-btn px-5 py-2 rounded-xl bg-vermilion text-white font-display text-sm tracking-wide"
+                        >
+                          🎲 ROLL DIE
+                        </button>
+                      </div>
+                    ) : state.pendingChoice ? (
+                      <div className="w-full">
+                        <p className="text-xs font-bold mb-1.5">{state.pendingChoice.prompt}</p>
+                        {isMyPendingChoice ? (
+                          <div className="flex flex-wrap justify-center sm:justify-start gap-1.5">
+                            {(state.pendingChoice.options ?? []).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                title={opt.detail}
+                                onClick={() => {
+                                  if (opt.id === 'roll') sfx.roll();
+                                  else sfx.power();
+                                  onAction({
+                                    type: 'RESOLVE_CHOICE',
+                                    choiceId: state.pendingChoice!.id,
+                                    optionId: opt.id,
+                                  });
+                                }}
+                                className={[
+                                  'ink-btn px-3 py-1 rounded-xl text-xs font-bold',
+                                  opt.id === 'roll' || opt.id === 'confirm'
+                                    ? 'bg-marigold text-ink'
+                                    : 'bg-white text-ink hover:bg-cobalt hover:text-white',
+                                ].join(' ')}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs font-mono text-ink/65">
+                            Waiting for{' '}
+                            {state.players.find((p) => p.id === state.pendingChoice?.playerId)?.name}
+                            ...
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs font-mono font-bold text-ink/75">
+                        {activePlayer?.name}&apos;s turn
+                        {activeRacer ? ` (${RACERS[activeRacer.racerId].name})` : ''}...
+                      </p>
+                    )}
+                  </div>
                 </div>
               </TrackBoard>
 
@@ -356,7 +411,7 @@ export function GameTable({
                 <h3 className="font-display text-xs uppercase tracking-wider text-ink/70 mb-2">
                   Active Racers on Track
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                   {state.activeRacers.map((r) => {
                     const owner = state.players.find((p) => p.id === r.ownerId);
                     const status = r.eliminated
@@ -443,18 +498,24 @@ export function GameTable({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                     {last.firstPlace && (
                       <div className="p-3.5 rounded-xl bg-marigold/35 border-2 border-ink">
-                        <p className="text-xs font-mono font-bold uppercase">🥇 1st Place (+{last.firstPlace.points} pts)</p>
+                        <p className="text-xs font-mono font-bold uppercase">
+                          🥇 1st Place (+{last.firstPlace.points} pts)
+                        </p>
                         <p className="font-display text-lg mt-0.5">
-                          {RACERS[last.firstPlace.racerId].badge} {RACERS[last.firstPlace.racerId].name}
+                          {RACERS[last.firstPlace.racerId].badge}{' '}
+                          {RACERS[last.firstPlace.racerId].name}
                         </p>
                         <p className="text-xs font-bold text-ink/75">{p1?.name}</p>
                       </div>
                     )}
                     {last.secondPlace && (
                       <div className="p-3.5 rounded-xl bg-paper border-2 border-ink">
-                        <p className="text-xs font-mono font-bold uppercase">🥈 2nd Place (+{last.secondPlace.points} pts)</p>
+                        <p className="text-xs font-mono font-bold uppercase">
+                          🥈 2nd Place (+{last.secondPlace.points} pts)
+                        </p>
                         <p className="font-display text-lg mt-0.5">
-                          {RACERS[last.secondPlace.racerId].badge} {RACERS[last.secondPlace.racerId].name}
+                          {RACERS[last.secondPlace.racerId].badge}{' '}
+                          {RACERS[last.secondPlace.racerId].name}
                         </p>
                         <p className="text-xs font-bold text-ink/75">{p2?.name}</p>
                       </div>
@@ -487,7 +548,9 @@ export function GameTable({
                 START RACE {state.raceNumber + 1} →
               </button>
             ) : (
-              <p className="text-xs font-mono text-ink/65">Waiting for host to start the next race...</p>
+              <p className="text-xs font-mono text-ink/65">
+                Waiting for host to start the next race...
+              </p>
             )}
           </div>
         )}

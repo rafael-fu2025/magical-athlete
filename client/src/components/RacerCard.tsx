@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { RACERS, type RacerId } from '@magical-athlete/shared';
 import { getCardArt } from '../lib/cardArt';
 
@@ -27,6 +28,23 @@ export function RacerCard({
   const racer = RACERS[racerId];
   const powerSource = copiedPowerId && copiedPowerId !== racerId ? RACERS[copiedPowerId] : racer;
   const artSrc = getCardArt(racerId);
+  const [tilt, setTilt] = useState<{ rx: number; ry: number } | null>(null);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({ rx: -py * 10, ry: px * 10 });
+  };
+
+  const handleMouseLeave = () => setTilt(null);
+
+  const tiltStyle: React.CSSProperties | undefined = tilt
+    ? {
+        transform: `perspective(700px) rotateX(${tilt.rx.toFixed(1)}deg) rotateY(${tilt.ry.toFixed(1)}deg) translateY(-3px)`,
+      }
+    : undefined;
 
   if (artSrc) {
     return (
@@ -34,15 +52,18 @@ export function RacerCard({
         type="button"
         disabled={disabled || !onClick}
         onClick={onClick}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        style={tiltStyle}
         aria-label={`${racer.name} — ${powerSource.powerTitle}: ${powerSource.powerText}`}
         title={`${racer.name}: ${powerSource.powerText}`}
         className={[
-          'group relative flex flex-col text-left bg-ink rounded-2xl overflow-hidden transition-transform',
+          'group card-sheen relative flex flex-col text-left bg-ink rounded-2xl overflow-hidden transition-all duration-150 animate-pop',
           selected
-            ? 'ring-[3px] ring-marigold shadow-[4px_4px_0_#111114] -translate-y-1'
-            : 'shadow-[2px_2px_0_#111114]',
-          onClick && !disabled ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default',
-          disabled ? 'opacity-50' : '',
+            ? 'ring-[3px] ring-marigold shadow-[5px_5px_0_#111114] -translate-y-1'
+            : 'shadow-[2px_2px_0_#111114] hover:shadow-[4px_4px_0_#111114]',
+          onClick && !disabled ? 'cursor-pointer' : 'cursor-default',
+          disabled ? 'opacity-50 grayscale-[35%]' : '',
         ].join(' ')}
       >
         <div className="relative w-full aspect-[854/1184] bg-ink overflow-hidden">
@@ -51,12 +72,18 @@ export function RacerCard({
             alt={`${racer.name} racer card`}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover select-none"
+            className="w-full h-full object-cover select-none transition-transform duration-200 group-hover:scale-[1.02]"
           />
 
           {statusTag && (
             <span className="absolute top-2 right-2 text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 bg-ink/90 text-paper rounded border border-paper/40 shadow-sm">
               {statusTag}
+            </span>
+          )}
+
+          {selected && !onClick && (
+            <span className="absolute bottom-2 left-2 text-[9px] font-mono font-extrabold uppercase px-1.5 py-0.5 bg-marigold text-ink rounded border border-ink shadow-sm animate-pulse">
+              ⚡ ACTIVE
             </span>
           )}
 
@@ -86,7 +113,7 @@ export function RacerCard({
       disabled={disabled || !onClick}
       onClick={onClick}
       className={[
-        'group relative flex flex-col text-left bg-white rounded-xl overflow-hidden transition-transform',
+        'group relative flex flex-col text-left bg-white rounded-xl overflow-hidden transition-transform animate-pop',
         selected
           ? 'border-[3px] border-ink shadow-[4px_4px_0_#111114] -translate-y-1 ring-2 ring-marigold'
           : 'ink-card-sm',
