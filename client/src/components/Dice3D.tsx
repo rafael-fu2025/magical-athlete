@@ -10,6 +10,8 @@ interface Dice3DProps {
   /** Whether the local player can click the die to roll */
   canRoll?: boolean;
   onRollClick?: () => void;
+  /** Fires right when the 3D die finishes landing and stops */
+  onRollComplete?: () => void;
   size?: number;
 }
 
@@ -158,15 +160,18 @@ export function Dice3D({
   rollKey,
   canRoll = false,
   onRollClick,
+  onRollComplete,
   size = 96,
 }: Dice3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglFailed, setWebglFailed] = useState(false);
+  const onRollCompleteRef = useRef(onRollComplete);
+  onRollCompleteRef.current = onRollComplete;
 
   const animStateRef = useRef({
     rolling: false,
     startTime: 0,
-    duration: 780,
+    duration: 1700,
     startEuler: new THREE.Euler(0.35, 0.45, 0.1),
     endEuler: targetEulerForValue(value),
     canRoll,
@@ -177,14 +182,19 @@ export function Dice3D({
     animStateRef.current.canRoll = canRoll;
   }, [canRoll]);
 
-  // Trigger a fresh 3D tumble whenever rollKey increments
+  // Trigger a fresh slow, weighty 3D tumble whenever rollKey increments
   useEffect(() => {
     if (rollKey <= 0) {
       animStateRef.current.endEuler = targetEulerForValue(value);
       return;
     }
+
+    if (webglFailed) {
+      const t = window.setTimeout(() => onRollCompleteRef.current?.(), 900);
+      return () => window.clearTimeout(t);
+    }
+
     const end = targetEulerForValue(value);
-    // Add 2-3 full spins along each axis so every throw feels weighty and unpredictable
     const spinsX = (2 + Math.floor(Math.random() * 2)) * Math.PI * 2;
     const spinsY = (2 + Math.floor(Math.random() * 2)) * Math.PI * 2;
     const spinsZ = (1 + Math.floor(Math.random() * 2)) * Math.PI * 2;
@@ -197,7 +207,7 @@ export function Dice3D({
     animStateRef.current.startTime = performance.now();
     animStateRef.current.rolling = true;
     animStateRef.current.burstTime = -1;
-  }, [rollKey, value]);
+  }, [rollKey, value, webglFailed]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -205,7 +215,11 @@ export function Dice3D({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
     } catch {
       setWebglFailed(true);
       return;
@@ -219,7 +233,7 @@ export function Dice3D({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
-    camera.position.set(0, 0.35, 4.35);
+    camera.position.set(0, 0.35, 4.45);
     camera.lookAt(0, 0, 0);
 
     // Bright stadium three-point lighting
@@ -275,7 +289,11 @@ export function Dice3D({
       const angle = (i / 10) * Math.PI * 2;
       sparks.push({
         mesh: m,
-        vel: new THREE.Vector3(Math.cos(angle) * 2.1, Math.sin(angle) * 2.1, (Math.random() - 0.5) * 1.4),
+        vel: new THREE.Vector3(
+          Math.cos(angle) * 2.1,
+          Math.sin(angle) * 2.1,
+          (Math.random() - 0.5) * 1.4,
+        ),
       });
       scene.add(m);
     }
@@ -288,36 +306,39 @@ export function Dice3D({
       if (st.rolling) {
         const elapsed = now - st.startTime;
         const t = Math.min(1, elapsed / st.duration);
-        // Smooth cubic ease-out for rotation
-        const easeOut = 1 - Math.pow(1 - t, 3);
+        // Smooth quartic ease-out so the die decelerates dramatically before stopping
+        const easeOut = 1 - Math.pow(1 - t, 4);
         die.rotation.set(
           THREE.MathUtils.lerp(st.startEuler.x, st.endEuler.x, easeOut),
           THREE.MathUtils.lerp(st.startEuler.y, st.endEuler.y, easeOut),
           THREE.MathUtils.lerp(st.startEuler.z, st.endEuler.z, easeOut),
         );
 
-        // Two-hop gravity bounce curve
+        // Three readable gravity bounces before settling
         let hopY = 0;
-        if (t < 0.62) {
-          const u = t / 0.62;
-          hopY = Math.sin(u * Math.PI) * 0.92;
-        } else if (t < 0.88) {
-          const u = (t - 0.62) / 0.26;
-          hopY = Math.sin(u * Math.PI) * 0.34;
+        if (t < 0.52) {
+          const u = t / 0.52;
+          hopY = Math.sin(u * Math.PI) * 1.05;
+        } else if (t < 0.78) {
+          const u = (t - 0.52) / 0.26;
+          hopY = Math.sin(u * Math.PI) * 0.44;
+        } else if (t < 0.93) {
+          const u = (t - 0.78) / 0.15;
+          hopY = Math.sin(u * Math.PI) * 0.16;
         } else {
-          const u = (t - 0.88) / 0.12;
-          hopY = Math.sin(u * Math.PI) * 0.08;
+          const u = (t - 0.93) / 0.07;
+          hopY = Math.sin(u * Math.PI) * 0.04;
         }
         die.position.y = hopY;
 
-        // Slight impact squash when near floor
-        const squash = hopY < 0.06 && t > 0.55 ? 1.07 : 1;
+        // Slight impact squash on floor contact
+        const squash = hopY < 0.05 && t > 0.48 ? 1.07 : 1;
         die.scale.set(squash, 1 / squash, squash);
 
         // Shadow tracks height
-        const sScale = Math.max(0.55, 1 - hopY * 0.42);
+        const sScale = Math.max(0.5, 1 - hopY * 0.42);
         shadow.scale.set(sScale, sScale, 1);
-        shadowMat.opacity = Math.max(0.06, 0.2 - hopY * 0.12);
+        shadowMat.opacity = Math.max(0.05, 0.2 - hopY * 0.12);
 
         if (t >= 1) {
           st.rolling = false;
@@ -325,14 +346,16 @@ export function Dice3D({
           die.position.y = 0;
           die.scale.set(1, 1, 1);
           die.rotation.copy(st.endEuler);
+          // Notify parent that the die has stopped so racer movement can begin
+          onRollCompleteRef.current?.();
         }
       } else {
         // Gentle inviting idle float when it's your turn to roll
-        const pulse = st.canRoll ? Math.sin(now * 0.0055) : Math.sin(now * 0.0022);
-        die.position.y = st.canRoll ? Math.abs(pulse) * 0.12 : pulse * 0.03;
+        const pulse = st.canRoll ? Math.sin(now * 0.0045) : Math.sin(now * 0.002);
+        die.position.y = st.canRoll ? Math.abs(pulse) * 0.11 : pulse * 0.025;
         die.rotation.set(
-          st.endEuler.x + (st.canRoll ? Math.sin(now * 0.0038) * 0.14 : 0.08),
-          st.endEuler.y + (st.canRoll ? Math.cos(now * 0.0032) * 0.18 : 0.1),
+          st.endEuler.x + (st.canRoll ? Math.sin(now * 0.0032) * 0.12 : 0.06),
+          st.endEuler.y + (st.canRoll ? Math.cos(now * 0.0028) * 0.16 : 0.08),
           st.endEuler.z,
         );
         shadow.scale.set(1, 1, 1);
@@ -341,7 +364,7 @@ export function Dice3D({
 
       // Animate landing spark burst
       if (st.burstTime > 0) {
-        const bt = (now - st.burstTime) / 460;
+        const bt = (now - st.burstTime) / 560;
         if (bt >= 1) {
           st.burstTime = -1;
           for (const s of sparks) {
@@ -349,9 +372,9 @@ export function Dice3D({
           }
         } else {
           for (const s of sparks) {
-            s.mesh.position.copy(s.vel).multiplyScalar(bt * 0.85);
-            s.mesh.rotation.x += 0.25;
-            s.mesh.rotation.y += 0.2;
+            s.mesh.position.copy(s.vel).multiplyScalar(bt * 0.9);
+            s.mesh.rotation.x += 0.2;
+            s.mesh.rotation.y += 0.16;
             const mat = s.mesh.material as THREE.MeshBasicMaterial;
             mat.opacity = 1 - bt;
             const sc = 1 - bt * 0.6;

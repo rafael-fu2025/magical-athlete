@@ -11,6 +11,10 @@ import { sfx } from '../lib/sound';
 
 interface TrackBoardProps {
   state: PublicGameState;
+  /** Hold racer movement while the 3D die is still tumbling */
+  diceRolling?: boolean;
+  /** Fires after a racer completes its hop onto the Finish tile */
+  onRacerFinishedAnimation?: () => void;
   children?: React.ReactNode; // Center stadium infield slot (action banner / 3D die)
 }
 
@@ -44,6 +48,9 @@ const CALLOUT_STYLE: Record<FloatingCallout['tone'], string> = {
   star: 'bg-kelly text-white border-ink',
 };
 
+const HOP_STEP_MS = 285;
+const POST_DICE_BEAT_MS = 160;
+
 // Map space index (0..30) to 14x4 CSS grid coordinates (1-indexed)
 function getGridPlacement(index: number): { gridColumn: string; gridRow: string } {
   if (index === 0) return { gridColumn: '1 / span 2', gridRow: '1' };
@@ -56,11 +63,16 @@ function getGridPlacement(index: number): { gridColumn: string; gridRow: string 
   return { gridColumn: '1', gridRow: '2' };
 }
 
-export function TrackBoard({ state, children }: TrackBoardProps) {
+export function TrackBoard({
+  state,
+  diceRolling = false,
+  onRacerFinishedAnimation,
+  children,
+}: TrackBoardProps) {
   const track = TRACKS[state.currentTrack];
   const playersById = new Map<string, PlayerState>(state.players.map((p) => [p.id, p]));
 
-  // Animated display positions so tokens hop tile-by-tile instead of teleporting
+  // Animated display positions so tokens hop tile-by-tile only after the die stops
   const [displayPos, setDisplayPos] = useState<Record<string, number>>({});
   const [hoppingIds, setHoppingIds] = useState<Record<string, number>>({});
   const [flashingTiles, setFlashingTiles] = useState<Record<number, number>>({});
@@ -72,13 +84,15 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
   >({});
   const timersRef = useRef<number[]>([]);
   const fxIdRef = useRef(1);
+  const onFinishAnimRef = useRef(onRacerFinishedAnimation);
+  onFinishAnimRef.current = onRacerFinishedAnimation;
 
   const pushCallout = (spaceIndex: number, text: string, tone: FloatingCallout['tone']) => {
     const id = fxIdRef.current++;
     setCallouts((prev) => [...prev.slice(-8), { id, spaceIndex, text, tone }]);
     const t = window.setTimeout(() => {
       setCallouts((prev) => prev.filter((c) => c.id !== id));
-    }, 1050);
+    }, 1350);
     timersRef.current.push(t);
   };
 
@@ -87,7 +101,7 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
     setWarps((prev) => [...prev.slice(-8), { id, spaceIndex }]);
     const t = window.setTimeout(() => {
       setWarps((prev) => prev.filter((w) => w.id !== id));
-    }, 540);
+    }, 620);
     timersRef.current.push(t);
   };
 
@@ -101,7 +115,7 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
         delete copy[spaceIndex];
         return copy;
       });
-    }, 480);
+    }, 620);
     timersRef.current.push(t);
   };
 
@@ -110,7 +124,8 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
     const initPos: Record<string, number> = {};
-    const initSnap: Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }> = {};
+    const initSnap: Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }> =
+      {};
     for (const r of state.activeRacers) {
       const clamped = Math.max(0, Math.min(30, r.position));
       initPos[r.instanceId] = clamped;
@@ -120,9 +135,12 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
     prevSnapRef.current = initSnap;
   }, [state.raceNumber, state.currentTrack]);
 
-  // Animate position hops, warps, trips, and finishes whenever activeRacers updates
+  // Animate position hops, warps, trips, and finishes ONLY once the 3D die has stopped
   useEffect(() => {
-    const nextSnap: Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }> = {};
+    if (diceRolling) return;
+
+    const nextSnap: Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }> =
+      {};
 
     for (const r of state.activeRacers) {
       const targetPos = Math.max(0, Math.min(30, r.position));
@@ -139,20 +157,27 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
       }
 
       const delta = targetPos - prev.pos;
+      let moveDurationMs = 0;
+
       if (delta !== 0) {
         const absDelta = Math.abs(delta);
         if (absDelta > 8) {
           // Big jump / warp / swap: portal ring at origin & destination
-          pushWarp(prev.pos);
-          pushWarp(targetPos);
-          flashTile(targetPos);
-          sfx.warp();
-          setDisplayPos((cur) => ({ ...cur, [r.instanceId]: targetPos }));
-          setHoppingIds((cur) => ({ ...cur, [r.instanceId]: fxIdRef.current++ }));
-          pushCallout(targetPos, 'WARP!', 'warp');
+          moveDurationMs = POST_DICE_BEAT_MS + 120;
+          const t = window.setTimeout(() => {
+            pushWarp(prev.pos);
+            pushWarp(targetPos);
+            flashTile(targetPos);
+            sfx.warp();
+            setDisplayPos((cur) => ({ ...cur, [r.instanceId]: targetPos }));
+            setHoppingIds((cur) => ({ ...cur, [r.instanceId]: fxIdRef.current++ }));
+            pushCallout(targetPos, 'WARP!', 'warp');
+          }, POST_DICE_BEAT_MS);
+          timersRef.current.push(t);
         } else {
-          // Smooth hop-by-hop stepping along the track
+          // Slow, bouncy hop-by-hop stepping along the track
           const stepDir = delta > 0 ? 1 : -1;
+          moveDurationMs = POST_DICE_BEAT_MS + absDelta * HOP_STEP_MS;
           for (let s = 1; s <= absDelta; s++) {
             const stepPos = prev.pos + s * stepDir;
             const t = window.setTimeout(() => {
@@ -170,24 +195,32 @@ export function TrackBoard({ state, children }: TrackBoardProps) {
                   pushCallout(stepPos, delta > 0 ? `+${delta}` : `${delta}`, 'move');
                 }
               }
-            }, s * 115);
+            }, POST_DICE_BEAT_MS + (s - 1) * HOP_STEP_MS);
             timersRef.current.push(t);
           }
         }
       }
 
       if (!prev.tripped && r.tripped) {
-        sfx.trip();
-        pushCallout(targetPos, 'TRIPPED! 💫', 'trip');
+        const t = window.setTimeout(() => {
+          sfx.trip();
+          pushCallout(targetPos, 'TRIPPED! 💫', 'trip');
+        }, Math.max(POST_DICE_BEAT_MS, moveDurationMs));
+        timersRef.current.push(t);
       }
 
       if (!prev.finishedPlace && r.finishedPlace) {
-        pushCallout(30, r.finishedPlace === 1 ? '🥇 1ST!' : '🥈 2ND!', 'finish');
+        const place = r.finishedPlace;
+        const t = window.setTimeout(() => {
+          pushCallout(30, place === 1 ? '🥇 1ST!' : '🥈 2ND!', 'finish');
+          onFinishAnimRef.current?.();
+        }, Math.max(POST_DICE_BEAT_MS, moveDurationMs));
+        timersRef.current.push(t);
       }
     }
 
     prevSnapRef.current = nextSnap;
-  }, [state.activeRacers, track.spaces]);
+  }, [state.activeRacers, track.spaces, diceRolling]);
 
   useEffect(() => {
     return () => {

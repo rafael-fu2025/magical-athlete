@@ -336,7 +336,7 @@ export class RoomManager {
           this.scheduleAutomation(room);
           this.callbacks.onStateChange(room);
         }
-      }, this.botDelayMs);
+      }, state.phase === 'RACING' && !state.pendingChoice ? Math.round(this.botDelayMs * 3.8) : this.botDelayMs);
       return;
     }
 

@@ -97,14 +97,14 @@ export const sfx = {
     tone(660, 0.12, 'triangle', 0.075, 0.06);
   },
   roll: () => {
-    // Tactile 3D dice rattle + bounce clacks
-    const clacks = [0, 0.065, 0.14, 0.23, 0.34, 0.47];
+    // Slow, weighty 3D dice bounces timed to 1700ms roll
+    const clacks = [0.05, 0.22, 0.42, 0.66, 0.88, 1.18, 1.44];
     clacks.forEach((d, i) => {
-      noiseBurst(0.035, 0.055 - i * 0.005, d, 1400 + i * 240);
-      tone(220 + i * 45, 0.035, 'square', 0.028, d);
+      noiseBurst(0.04, Math.max(0.02, 0.06 - i * 0.005), d, 1300 + i * 190);
+      tone(200 + i * 38, 0.04, 'square', 0.025, d);
     });
-    // Final settle pop
-    tone(520, 0.09, 'triangle', 0.07, 0.56, 740);
+    // Final settle pop right when die stops
+    tone(520, 0.11, 'triangle', 0.075, 1.66, 760);
   },
   hop: (stepIndex = 0) => {
     const base = 360 + Math.min(stepIndex, 10) * 38;

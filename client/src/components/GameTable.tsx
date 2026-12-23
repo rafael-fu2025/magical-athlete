@@ -44,11 +44,11 @@ export function GameTable({
   const [muted, setMuted] = useState(isSfxMuted());
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [diceRollKey, setDiceRollKey] = useState(0);
+  const [diceRolling, setDiceRolling] = useState(false);
   const [confettiKey, setConfettiKey] = useState(0);
   const [confettiGrand, setConfettiGrand] = useState(false);
 
   const lastRollSigRef = useRef<string>('');
-  const prevFinishCountRef = useRef<number>(0);
 
   const voice = useVoiceChat(true);
 
@@ -60,6 +60,7 @@ export function GameTable({
 
   useEffect(() => {
     setSelectedPicks([]);
+    if (state.phase !== 'RACING') setDiceRolling(false);
   }, [state.phase, state.raceNumber]);
 
   // Trigger Three.js 3D dice tumble whenever any player or bot rolls
@@ -69,21 +70,13 @@ export function GameTable({
     const sig = `${state.lastDieRoll.value}-${state.lastDieRoll.racerInstanceId}-${latestLogId}`;
     if (sig !== lastRollSigRef.current) {
       lastRollSigRef.current = sig;
+      setDiceRolling(true);
       setDiceRollKey((k) => k + 1);
       sfx.roll();
     }
   }, [state.lastDieRoll, state.log]);
 
-  // Trigger confetti when a racer crosses the finish line
-  useEffect(() => {
-    const finishCount = state.activeRacers.filter((r) => r.finishedPlace != null).length;
-    if (finishCount > prevFinishCountRef.current) {
-      setConfettiGrand(false);
-      setConfettiKey((k) => k + 1);
-      sfx.finish();
-    }
-    prevFinishCountRef.current = finishCount;
-  }, [state.activeRacers]);
+
 
   // Countdown timer display
   useEffect(() => {
@@ -122,7 +115,7 @@ export function GameTable({
   const latestLog = state.log[state.log.length - 1];
 
   const handleRollDie = () => {
-    if (!isMyTurnToRoll) return;
+    if (!isMyTurnToRoll || diceRolling) return;
     onAction({ type: 'ROLL_DIE' });
   };
 
@@ -321,15 +314,24 @@ export function GameTable({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <div className="lg:col-span-9 space-y-4">
               {/* Oval Stadium Racetrack with Center Action Infield & Three.js 3D Die */}
-              <TrackBoard state={state}>
+              <TrackBoard
+                state={state}
+                diceRolling={diceRolling}
+                onRacerFinishedAnimation={() => {
+                  setConfettiGrand(false);
+                  setConfettiKey((k) => k + 1);
+                  sfx.finish();
+                }}
+              >
                 <div className="flex items-center justify-center gap-3 sm:gap-5 px-2">
                   {/* Interactive Three.js 3D Die */}
                   <Dice3D
                     value={state.lastDieRoll?.value ?? 6}
                     rollKey={diceRollKey}
-                    canRoll={isMyTurnToRoll}
+                    canRoll={isMyTurnToRoll && !diceRolling}
                     onRollClick={handleRollDie}
-                    size={92}
+                    onRollComplete={() => setDiceRolling(false)}
+                    size={96}
                   />
 
                   <div className="flex flex-col items-center sm:items-start text-center sm:text-left gap-1.5 min-w-0 flex-1 max-w-lg">
@@ -352,10 +354,11 @@ export function GameTable({
                         </p>
                         <button
                           type="button"
+                          disabled={diceRolling}
                           onClick={handleRollDie}
-                          className="ink-btn px-5 py-2 rounded-xl bg-vermilion text-white font-display text-sm tracking-wide"
+                          className="ink-btn px-5 py-2 rounded-xl bg-vermilion text-white font-display text-sm tracking-wide disabled:opacity-50"
                         >
-                          🎲 ROLL DIE
+                          {diceRolling ? '🎲 ROLLING...' : '🎲 ROLL DIE'}
                         </button>
                       </div>
                     ) : state.pendingChoice ? (
