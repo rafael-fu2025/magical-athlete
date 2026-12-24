@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RACERS,
   TRACKS,
@@ -64,11 +64,44 @@ export function GameTable({
     : '';
 
   const [completedRollSig, setCompletedRollSig] = useState<string>(currentRollSig);
+  const [revealedEndKey, setRevealedEndKey] = useState<string>('');
+  const wasRacingRef = useRef<boolean>(state.phase === 'RACING' || state.phase === 'PRE_RACE');
+  const summaryReleaseTimerRef = useRef<number | null>(null);
+
+  const isEndPhase = state.phase === 'RACE_SUMMARY' || state.phase === 'GAME_OVER';
+  const endPhaseKey = isEndPhase ? `${state.phase}:${state.raceNumber}` : '';
+
+  // Hold the summary screen while we finish playing the final 3D dice roll + 2nd-place hop to Finish!
+  const holdingEndSummary = Boolean(
+    isEndPhase && wasRacingRef.current && endPhaseKey !== revealedEndKey,
+  );
 
   // Synchronously true whenever a brand-new roll hasn't finished tumbling yet
   const diceRolling = Boolean(
-    state.phase === 'RACING' && currentRollSig && currentRollSig !== completedRollSig,
+    (state.phase === 'RACING' || holdingEndSummary) &&
+      currentRollSig &&
+      currentRollSig !== completedRollSig,
   );
+
+  useEffect(() => {
+    if (state.phase === 'RACING' || state.phase === 'PRE_RACE') {
+      wasRacingRef.current = true;
+      if (summaryReleaseTimerRef.current !== null) {
+        window.clearTimeout(summaryReleaseTimerRef.current);
+        summaryReleaseTimerRef.current = null;
+      }
+    } else if (!isEndPhase) {
+      wasRacingRef.current = false;
+    }
+  }, [state.phase, isEndPhase]);
+
+  useEffect(() => {
+    return () => {
+      if (summaryReleaseTimerRef.current !== null) {
+        window.clearTimeout(summaryReleaseTimerRef.current);
+      }
+    };
+  }, []);
 
   const voice = useVoiceChat(true);
 
@@ -80,10 +113,10 @@ export function GameTable({
 
   useEffect(() => {
     setSelectedPicks([]);
-    if (state.phase !== 'RACING') {
+    if (state.phase !== 'RACING' && !holdingEndSummary) {
       setCompletedRollSig(currentRollSig);
     }
-  }, [state.phase, state.raceNumber, currentRollSig]);
+  }, [state.phase, state.raceNumber, currentRollSig, holdingEndSummary]);
 
   // Countdown timer display
   useEffect(() => {
@@ -100,14 +133,14 @@ export function GameTable({
     return () => clearInterval(id);
   }, [state.turnDeadlineAt]);
 
-  // Trigger sound effects + grand confetti on race summary / game over
+  // Trigger sound effects + grand confetti when the summary / podium screen actually appears
   useEffect(() => {
-    if (state.phase === 'RACE_SUMMARY' || state.phase === 'GAME_OVER') {
+    if (isEndPhase && !holdingEndSummary) {
       sfx.finish();
       setConfettiGrand(true);
       setConfettiKey((k) => k + 1);
     }
-  }, [state.phase]);
+  }, [isEndPhase, holdingEndSummary]);
 
   const activePlayerId = state.turnOrder[state.currentTurnPlayerIndex];
   const activePlayer = state.players.find((p) => p.id === activePlayerId);
@@ -352,7 +385,7 @@ export function GameTable({
         )}
 
         {/* PHASE 3 & 4: PRE_RACE & RACING */}
-        {(state.phase === 'PRE_RACE' || state.phase === 'RACING') && (
+        {(state.phase === 'PRE_RACE' || state.phase === 'RACING' || holdingEndSummary) && (
           <div className="space-y-3">
             {/* Mobile Tab Switcher (< lg) */}
             <div className="lg:hidden grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-xl border-2 border-ink shadow-[2px_2px_0_#111114]">
@@ -394,6 +427,14 @@ export function GameTable({
                     setConfettiGrand(false);
                     setConfettiKey((k) => k + 1);
                     sfx.finish();
+                  }}
+                  onBatchAnimationComplete={() => {
+                    if (holdingEndSummary && summaryReleaseTimerRef.current === null) {
+                      summaryReleaseTimerRef.current = window.setTimeout(() => {
+                        summaryReleaseTimerRef.current = null;
+                        setRevealedEndKey(endPhaseKey);
+                      }, 950);
+                    }
                   }}
                 >
                   <div className="flex items-center justify-center gap-3 sm:gap-5 px-1 sm:px-2">
@@ -540,7 +581,7 @@ export function GameTable({
         )}
 
         {/* PHASE 5: RACE SUMMARY */}
-        {state.phase === 'RACE_SUMMARY' && (
+        {state.phase === 'RACE_SUMMARY' && !holdingEndSummary && (
           <div className="max-w-2xl mx-auto ink-card bg-white rounded-2xl p-5 sm:p-6 space-y-5 text-center animate-pop">
             <p className="text-xs font-mono font-bold uppercase tracking-widest text-vermilion">
               Race {state.raceNumber} of 4 Complete
@@ -616,7 +657,7 @@ export function GameTable({
         )}
 
         {/* PHASE 6: GAME OVER PODIUM */}
-        {state.phase === 'GAME_OVER' && (
+        {state.phase === 'GAME_OVER' && !holdingEndSummary && (
           <div className="max-w-2xl mx-auto ink-card bg-white rounded-2xl p-5 sm:p-6 space-y-5 text-center animate-pop">
             <p className="text-xs font-mono font-bold uppercase tracking-widest text-vermilion">
               All 4 Races Complete

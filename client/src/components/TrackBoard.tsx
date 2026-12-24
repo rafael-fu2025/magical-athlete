@@ -16,6 +16,8 @@ interface TrackBoardProps {
   diceRolling?: boolean;
   /** Fires after a racer completes its hop onto the Finish tile */
   onRacerFinishedAnimation?: () => void;
+  /** Fires right after all queued hop/warp animations for the latest state finish */
+  onBatchAnimationComplete?: () => void;
   children?: React.ReactNode; // Center stadium infield slot (action banner / 3D die)
 }
 
@@ -79,6 +81,7 @@ export function TrackBoard({
   state,
   diceRolling = false,
   onRacerFinishedAnimation,
+  onBatchAnimationComplete,
   children,
 }: TrackBoardProps) {
   const [isMobile, setIsMobile] = useState<boolean>(() =>
@@ -108,6 +111,8 @@ export function TrackBoard({
   const fxIdRef = useRef(1);
   const onFinishAnimRef = useRef(onRacerFinishedAnimation);
   onFinishAnimRef.current = onRacerFinishedAnimation;
+  const onBatchDoneRef = useRef(onBatchAnimationComplete);
+  onBatchDoneRef.current = onBatchAnimationComplete;
 
   const pushCallout = (spaceIndex: number, text: string, tone: FloatingCallout['tone']) => {
     const id = fxIdRef.current++;
@@ -163,6 +168,7 @@ export function TrackBoard({
 
     const nextSnap: Record<string, { pos: number; tripped: boolean; finishedPlace: 1 | 2 | null }> =
       {};
+    let maxBatchDurationMs = 0;
 
     for (const r of state.activeRacers) {
       const targetPos = Math.max(0, Math.min(30, r.position));
@@ -229,15 +235,26 @@ export function TrackBoard({
         timersRef.current.push(t);
       }
 
+      if (moveDurationMs > maxBatchDurationMs) {
+        maxBatchDurationMs = moveDurationMs;
+      }
+
       if (!prev.finishedPlace && r.finishedPlace) {
         const place = r.finishedPlace;
+        const finishAt = Math.max(POST_DICE_BEAT_MS, moveDurationMs);
+        if (finishAt > maxBatchDurationMs) maxBatchDurationMs = finishAt;
         const t = window.setTimeout(() => {
           pushCallout(30, place === 1 ? '🥇 1ST!' : '🥈 2ND!', 'finish');
           onFinishAnimRef.current?.();
-        }, Math.max(POST_DICE_BEAT_MS, moveDurationMs));
+        }, finishAt);
         timersRef.current.push(t);
       }
     }
+
+    const doneTimer = window.setTimeout(() => {
+      onBatchDoneRef.current?.();
+    }, maxBatchDurationMs + 120);
+    timersRef.current.push(doneTimer);
 
     prevSnapRef.current = nextSnap;
   }, [state.activeRacers, track.spaces, diceRolling]);
